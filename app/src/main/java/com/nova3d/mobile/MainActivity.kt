@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -223,7 +224,31 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var rz by remember { mutableFloatStateOf(prefs.getFloat("rz", 0f)) }
     var uniformScale by remember { mutableFloatStateOf(prefs.getFloat("scale", 1f)) }
     var projectSaved by remember { mutableStateOf(false) }
+    var autoSaveStatus by remember { mutableStateOf("Auto-save ready") }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
+
+    // Debounced auto-save: persist the current scene and project snapshot after edits settle.
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, modelUri, objects, projectName) {
+        autoSaveStatus = "Unsaved changes…"
+        delay(800)
+        val objectsJson = saveSceneObjects(objects)
+        prefs.edit()
+            .putFloat("x", x).putFloat("y", y).putFloat("z", z)
+            .putFloat("rx", rx).putFloat("ry", ry).putFloat("rz", rz)
+            .putFloat("scale", uniformScale)
+            .putString("model_uri", modelUri)
+            .putString("objects_json", objectsJson)
+            .apply()
+        val snapshot = JSONObject().apply {
+            put("x", x); put("y", y); put("z", z)
+            put("rx", rx); put("ry", ry); put("rz", rz)
+            put("scale", uniformScale)
+            put("model_uri", modelUri ?: "")
+            put("objects_json", objectsJson)
+        }.toString()
+        onSaveProject(snapshot)
+        autoSaveStatus = "Auto-saved"
+    }
     var selectedObjectId by remember { mutableStateOf<String?>(null) }
     var selectedObjectIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showRename by remember { mutableStateOf(false) }
@@ -245,7 +270,10 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     Text("PROJECT  /  $projectName", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Scene Editor", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text("ORBIT • PINCH ZOOM", color = Cyan, fontSize = 9.sp)
+        Column(horizontalAlignment = Alignment.End) {
+            Text("ORBIT • PINCH ZOOM", color = Cyan, fontSize = 9.sp)
+            Text(autoSaveStatus, color = if (autoSaveStatus == "Auto-saved") Cyan else Muted, fontSize = 9.sp)
+        }
     }
     Spacer(Modifier.height(12.dp))
 
