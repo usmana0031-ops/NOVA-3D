@@ -1,4 +1,4 @@
-package com.novastudio.mobile
+package com.nova3d.mobile
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
