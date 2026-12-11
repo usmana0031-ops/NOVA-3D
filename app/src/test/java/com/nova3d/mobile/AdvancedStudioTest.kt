@@ -190,4 +190,21 @@ class AdvancedStudioTest {
         assertTrue(runCatching { transformGlbUv0(fixtureGlb("no-uv"), 1f, 1f, 0f, 0f) }.isFailure)
     }
 
+    @Test fun generatedPngTextureEmbedsIntoGlbAndAssignsMaterial() {
+        val png = byteArrayOf(0x89.toByte(),0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A)
+        val textured = embedPngTextureInGlb(fixtureUvGlb(), png)
+        val json = mergedJson(textured)
+        assertEquals("image/png", json.getJSONArray("images").getJSONObject(0).getString("mimeType"))
+        assertEquals(1, json.getJSONArray("textures").length())
+        assertEquals(1, json.getJSONArray("materials").length())
+        assertEquals(0, json.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives")
+            .getJSONObject(0).getInt("material"))
+        assertEquals(24, json.getJSONArray("buffers").getJSONObject(0).getInt("byteLength"))
+        assertEquals(16, json.getJSONArray("bufferViews").getJSONObject(1).getInt("byteOffset"))
+    }
+
+    @Test fun textureEmbeddingRejectsNonPngInput() {
+        assertTrue(runCatching { embedPngTextureInGlb(fixtureUvGlb(), byteArrayOf(1,2,3,4)) }.isFailure)
+    }
+
 }
