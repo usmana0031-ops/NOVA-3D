@@ -33,11 +33,61 @@ internal class NovaCityGenerator {
    out+=ScenePrimitive(UUID.randomUUID().toString(),n,type,x=x,y=y,z=z,scaleX=sx,scaleY=sy,scaleZ=sz,colorHex=c,metallic=m,roughness=r,groupId=g)
   }
   if(s.kind==NovaWorldKind.CITY) city(s,ground,::add) else nature(s,ground,::add)
+  addAtmosphere(s,out,warnings)
   if(out.size>=s.maxObjects)warnings+="Object limit reached ("+s.maxObjects+"); optional details skipped."
-  if(s.weather!=NovaWeather.CLEAR||s.timeOfDay!=NovaTimeOfDay.DAY)warnings+="Weather/time are metadata only; sky, lighting and particle simulation need renderer integration."
   val label=if(s.kind==NovaWorldKind.CITY)"Procedural City" else "Procedural Environment"
   return NovaGeneratedWorld(label,out.toList(),s,warnings,label+" created with "+out.size+" editable offline scene objects.")
  }
+ /** Adds visible, editable atmosphere elements to the same native scene graph as the world. */
+ private fun addAtmosphere(s:NovaWorldSettings,out:MutableList<ScenePrimitive>,warnings:MutableList<String>) {
+  val span=maxOf(s.widthBlocks,s.depthBlocks)*7.2f
+  fun particle(name:String,type:String,x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,color:String,rz:Float=0f) {
+   if(out.size>=s.maxObjects)return
+   out+=ScenePrimitive(UUID.randomUUID().toString(),name,type,x=x,y=y,z=z,rotationZ=rz,
+    scaleX=sx,scaleY=sy,scaleZ=sz,colorHex=color,metallic=0f,roughness=.94f,groupId="atmosphere")
+  }
+  val celestial=when(s.timeOfDay) {
+   NovaTimeOfDay.DAY -> Triple("Sun","sphere","#FFD66B")
+   NovaTimeOfDay.SUNSET -> Triple("Sunset","sphere","#FF8A5B")
+   NovaTimeOfDay.NIGHT -> Triple("Moon","sphere","#DDE7FF")
+  }
+  particle(celestial.first,celestial.second,span*.38f,span*.48f,-span*.42f,1.05f,1.05f,1.05f,celestial.third)
+  when(s.weather) {
+   NovaWeather.CLEAR -> Unit
+   NovaWeather.CLOUDY -> {
+    for(i in 0 until 7) {
+     val x=((i%4)-1.5f)*span*.24f;val z=((i/4)-.5f)*span*.28f
+     particle("Cloud bank "+(i+1),"sphere",x,span*.38f,z,1.5f,.42f,1.0f,"#9AA9BC")
+    }
+   }
+   NovaWeather.FOG -> {
+    for(i in 0 until 8) {
+     val x=((i%4)-1.5f)*span*.22f;val z=((i/4)-.5f)*span*.32f
+     particle("Ground fog "+(i+1),"sphere",x,-.05f,z,1.75f,.28f,1.15f,"#AEBBC8")
+    }
+   }
+   NovaWeather.RAIN -> {
+    for(i in 0 until 64) {
+     val x=(((i*37)%101)/100f-.5f)*span
+     val y=.35f+((i*19)%23)*.19f
+     val z=(((i*53)%97)/96f-.5f)*span
+     particle("Rain drop "+(i+1),"cylinder",x,y,z,.018f,.34f,.018f,"#8CC9F4",-12f)
+    }
+    warnings+="Rain is represented by editable static particle geometry; animated weather simulation is not enabled."
+   }
+   NovaWeather.SNOW -> {
+    for(i in 0 until 64) {
+     val x=(((i*37)%101)/100f-.5f)*span
+     val y=.25f+((i*19)%25)*.18f
+     val z=(((i*53)%97)/96f-.5f)*span
+     particle("Snow flake "+(i+1),"sphere",x,y,z,.055f,.055f,.055f,"#F2F7FF")
+    }
+    warnings+="Snow is represented by editable static particle geometry; animated weather simulation is not enabled."
+   }
+  }
+  if(s.timeOfDay!=NovaTimeOfDay.DAY) warnings+="Sunset/night palette and celestial object are applied; dynamic sky illumination and shadows remain renderer-dependent."
+ }
+
  private fun city(s:NovaWorldSettings,ground:String,add:(String,String,Float,Float,Float,Float,Float,Float,String,Float,Float,String?)->Unit) {
   val night=s.timeOfDay==NovaTimeOfDay.NIGHT
   val step=7.2f;val w=s.widthBlocks*step;val d=s.depthBlocks*step
