@@ -13,7 +13,7 @@ class NovaImportedSkeletonTest {
         assertEquals(2, imported.rig.bones.size)
         val root = imported.rig.bones.first { it.id == "glb_node_0" }
         val child = imported.rig.bones.first { it.id == "glb_node_1" }
-        assertEquals(null, root.parentId)
+        assertTrue(root.parentId == null)
         assertEquals(root.id, child.parentId)
         assertEquals(1, imported.jointNodeByBoneId.getValue(child.id))
     }
