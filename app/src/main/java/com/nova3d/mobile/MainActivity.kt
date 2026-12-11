@@ -760,20 +760,22 @@ private fun Nova3DApp() {
                 ).padding(padding).padding(horizontal = 18.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("NOVA", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-                        Text("3D  /  CREATIVE STUDIO", color = Cyan, fontSize = 9.sp, letterSpacing = 2.sp)
-                    }
-                    Surface(shape = RoundedCornerShape(50), color = Violet.copy(alpha = .16f)) {
-                        Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.OfflineBolt, null, tint = Cyan, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("NATIVE 3D", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (selected != "Studio") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("NOVA", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                            Text("3D  /  CREATIVE STUDIO", color = Cyan, fontSize = 9.sp, letterSpacing = 2.sp)
+                        }
+                        Surface(shape = RoundedCornerShape(50), color = Violet.copy(alpha = .16f)) {
+                            Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.OfflineBolt, null, tint = Cyan, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("NATIVE 3D", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -866,6 +868,7 @@ private fun Nova3DApp() {
 @Composable
 private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
+    var workspacePanel by remember { mutableStateOf("Transform") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     // Camera orbit home pose and user-saved view are stored per project.
@@ -1134,10 +1137,17 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     }
 
 
-    Text("PROJECT  /  $projectName", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Scene Editor", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Surface(
+        color = Panel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(projectName.uppercase(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("NOVA 3D WORKSPACE  •  $autoSaveStatus", color = if (autoSaveStatus == "Auto-saved") Cyan else Muted, fontSize = 8.sp, maxLines = 1)
+            }
             IconButton(onClick = { undoScene() }, enabled = undoHistory.isNotEmpty()) {
                 Icon(Icons.Default.Undo, contentDescription = "Undo", tint = if (undoHistory.isNotEmpty()) Cyan else Muted)
             }
@@ -1146,21 +1156,13 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("UNDO ${undoHistory.size}/40  •  REDO ${redoHistory.size}", color = Muted, fontSize = 9.sp)
-        Column(horizontalAlignment = Alignment.End) {
-            Text("ORBIT • PINCH ZOOM", color = Cyan, fontSize = 9.sp)
-            Text(autoSaveStatus, color = if (autoSaveStatus == "Auto-saved") Cyan else Muted, fontSize = 9.sp)
-        }
+    Row(Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("ORBIT • PINCH TO ZOOM", color = Muted, fontSize = 8.sp, modifier = Modifier.weight(1f))
+        Text(if (transformSnapEnabled) "SNAP 0.10" else "SNAP OFF", color = if (transformSnapEnabled) Cyan else Muted, fontSize = 9.sp)
+        Switch(checked = transformSnapEnabled, onCheckedChange = { transformSnapEnabled = it }, modifier = Modifier.height(30.dp))
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-        Text(if (transformSnapEnabled) "GRID SNAP  •  0.10" else "GRID SNAP OFF", color = if (transformSnapEnabled) Cyan else Muted, fontSize = 10.sp)
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = transformSnapEnabled, onCheckedChange = { transformSnapEnabled = it })
-    }
-    Spacer(Modifier.height(8.dp))
 
-    Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF111827))) {
+    Box(Modifier.fillMaxWidth().height(390.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF111827))) {
         val engine = rememberEngine()
         val engineModelLoader = rememberModelLoader(engine)
         val materialLoader = rememberMaterialLoader(engine)
@@ -1538,8 +1540,11 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         }
     }
 
-    Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Spacer(Modifier.height(7.dp))
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Panel).padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
         listOf("Move" to Icons.Default.OpenWith, "Rotate" to Icons.Default.Refresh, "Scale" to Icons.Default.AspectRatio).forEach { (name, icon) ->
             Surface(
                 modifier = Modifier.weight(1f),
@@ -1554,7 +1559,28 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             }
         }
     }
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(7.dp))
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        listOf("Transform", "Timeline", "Lighting", "Hierarchy", "Files").forEach { panel ->
+            val active = workspacePanel == panel
+            Surface(
+                onClick = { workspacePanel = panel },
+                color = if (active) Violet.copy(alpha = .28f) else Panel,
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(
+                    panel.uppercase(), color = if (active) Cyan else Muted,
+                    fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(7.dp))
+    if (workspacePanel == "Timeline") {
     Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1655,6 +1681,8 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             Text("Object and camera keyframes share one timeline. Imported GLB skeleton keyframe editing is not yet supported.", color = Muted, fontSize = 9.sp)
         }
     }
+    }
+    if (workspacePanel == "Lighting") {
     Spacer(Modifier.height(10.dp))
     Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
@@ -1688,6 +1716,8 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             Text("Three-point studio rig • key, fill and rim lights", color = Muted, fontSize = 9.sp)
         }
     }
+    }
+    if (workspacePanel == "Transform") {
     Spacer(Modifier.height(8.dp))
     Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
@@ -1755,6 +1785,8 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             }
         }
     }
+    }
+    if (workspacePanel == "Files") {
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onImport, modifier = Modifier.weight(1.25f).height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
@@ -1874,6 +1906,8 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         Spacer(Modifier.width(7.dp))
         Text("Export Project File (.nova3d.json)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
+    }
+    if (workspacePanel == "Hierarchy") {
     Spacer(Modifier.height(10.dp))
     if (importedModelRoot != null && importedModelRoot!!.nodes.isNotEmpty()) {
         Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2063,6 +2097,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     }
     Spacer(Modifier.height(6.dp))
     Text("Tap any grouped object to select its entire group • Transform, reset and delete apply to the whole selected group", color = Muted, fontSize = 10.sp)
+    }
 }
 
 @Composable
