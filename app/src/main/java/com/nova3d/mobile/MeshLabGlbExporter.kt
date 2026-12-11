@@ -77,7 +77,7 @@ internal fun exportEditableMeshToGlb(mesh: EditableMesh, meshName: String = "NOV
                 .put("max", JSONArray().put(maxX).put(maxY).put(maxZ)))
             .put(JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", vertexCount).put("type", "VEC3"))
             .put(JSONObject().put("bufferView", 2).put("componentType", 5125).put("count", indexCount).put("type", "SCALAR"))
-        ))
+        )
 
     val jsonRaw = root.toString().toByteArray(Charsets.UTF_8)
     val jsonLength = (jsonRaw.size + 3) and -4
