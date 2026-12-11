@@ -507,6 +507,8 @@ private fun Nova3DApp() {
 @Composable
 private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     // Camera orbit home pose and user-saved view are stored per project.
     var cameraEyeX by remember { mutableFloatStateOf(prefs.getFloat("camera_eye_x", 0f)) }
     var cameraEyeY by remember { mutableFloatStateOf(prefs.getFloat("camera_eye_y", 0.4f)) }
@@ -530,8 +532,6 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         prefs.edit().putFloat("camera_eye_x", cameraEyeX)
             .putFloat("camera_eye_y", cameraEyeY).putFloat("camera_eye_z", cameraEyeZ).apply()
     }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     var x by remember { mutableFloatStateOf(prefs.getFloat("x", 0f)) }
     var y by remember { mutableFloatStateOf(prefs.getFloat("y", 0f)) }
     var z by remember { mutableFloatStateOf(prefs.getFloat("z", 0f)) }
