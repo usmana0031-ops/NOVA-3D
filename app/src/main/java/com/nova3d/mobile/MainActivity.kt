@@ -860,15 +860,23 @@ private fun Nova3DApp() {
                             selected = "Studio"
                         }
                     })
-                    "Advanced" -> AdvancedToolsScreen(loadSceneObjects(projectPrefs.getString("objects_json", null)), onPreviewInFilament = { bytes ->
-                        previewScope.launch {
-                            val previewFile = withContext(Dispatchers.IO) {
-                                java.io.File(context.cacheDir, "nova_rig_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
+                    "Advanced" -> AdvancedToolsScreen(
+                        loadSceneObjects(projectPrefs.getString("objects_json", null)),
+                        onPreviewInFilament = { bytes ->
+                            previewScope.launch {
+                                val previewFile = withContext(Dispatchers.IO) {
+                                    java.io.File(context.cacheDir, "nova_rig_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
+                                }
+                                rigPreviewUri = Uri.fromFile(previewFile).toString()
+                                selected = "Studio"
                             }
-                            rigPreviewUri = Uri.fromFile(previewFile).toString()
+                        },
+                        onGenerateScene = { prompt ->
+                            directorPrompt = prompt.take(240)
+                            directorRequestId++
                             selected = "Studio"
                         }
-                    })
+                    )
                     else -> DirectorScreen(onGenerate = { prompt -> directorPrompt = prompt; directorRequestId++; selected = "Studio" })
                 }
             }
