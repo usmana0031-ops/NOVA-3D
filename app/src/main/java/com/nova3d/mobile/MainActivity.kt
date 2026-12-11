@@ -986,6 +986,9 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     var importedAnimationLoop by remember { mutableStateOf(true) }
     var importedNodeRevision by remember { mutableIntStateOf(0) }
     var importedNodeEditsJson by remember { mutableStateOf(prefs.getString("imported_node_edits", "[]") ?: "[]") }
+    LaunchedEffect(importedModelRoot, importedNodeEditsJson) {
+        restoreImportedModelNodeEdits(importedModelRoot, importedNodeEditsJson)
+    }
     LaunchedEffect(modelUri, projectName) {
         importedNodeEditsJson = prefs.getString("imported_node_edits", "[]") ?: "[]"
     }
@@ -1317,7 +1320,6 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                         if (importedModelRoot !== root) {
                             importedModelRoot = root
                             selectedImportedNode = null
-                            restoreImportedModelNodeEdits(root, importedNodeEditsJson)
                         }
                     }
                 }
