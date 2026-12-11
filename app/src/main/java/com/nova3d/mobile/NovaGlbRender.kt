@@ -1,0 +1,163 @@
+package com.nova3d.mobile
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.roundToInt
+
+internal data class NovaRenderTriangle(
+    val a: Triple<Float,Float,Float>,
+    val b: Triple<Float,Float,Float>,
+    val c: Triple<Float,Float,Float>,
+    val colorHex: String = "#56D9E8",
+    val metallic: Float = 0.08f,
+    val roughness: Float = 0.62f
+)
+
+private data class RenderGlb(val json: JSONObject, val binary: ByteArray)
+
+private fun parseRenderGlb(bytes: ByteArray): RenderGlb {
+    require(bytes.size >= 20) { "GLB file is too small." }
+    val input=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    require(input.int==0x46546C67 && input.int==2) { "Only binary GLB 2.0 is supported by the offline renderer." }
+    require(input.int==bytes.size) { "GLB length header does not match the file size." }
+    var json:JSONObject?=null
+    var binary=ByteArray(0)
+    while(input.remaining()>=8) {
+        val length=input.int
+        val type=input.int
+        require(length>=0 && length<=input.remaining()) { "GLB chunk length is invalid." }
+        val chunk=ByteArray(length);input.get(chunk)
+        when(type) {
+            0x4E4F534A -> json=JSONObject(String(chunk,Charsets.UTF_8).trimEnd(' ','\u0000'))
+            0x004E4942 -> binary=chunk
+        }
+    }
+    return RenderGlb(json ?: error("GLB JSON chunk is missing."),binary)
+}
+
+/** Extracts triangle primitives from embedded FLOAT POSITION accessors for offline still rendering. */
+internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTriangle> {
+    val parsed=parseRenderGlb(glbBytes)
+    val json=parsed.json
+    val binary=parsed.binary
+    val accessors=json.optJSONArray("accessors") ?: error("GLB has no accessors.")
+    val views=json.optJSONArray("bufferViews") ?: error("GLB has no buffer views.")
+    val meshes=json.optJSONArray("meshes") ?: error("GLB has no meshes.")
+    val nodes=json.optJSONArray("nodes") ?: JSONArray()
+    val materials=json.optJSONArray("materials") ?: JSONArray()
+    fun viewData(accessorIndex:Int, expectedType:String):Pair<JSONObject,JSONObject> {
+        require(accessorIndex in 0 until accessors.length()) { "Mesh accessor index is invalid." }
+        val accessor=accessors.getJSONObject(accessorIndex)
+        require(accessor.optString("type")==expectedType && accessor.optInt("componentType")==5126) {
+            "Offline rendering currently supports FLOAT $expectedType accessors only."
+        }
+        val viewIndex=accessor.optInt("bufferView",-1)
+        require(viewIndex in 0 until views.length()) { "Mesh accessor has no valid buffer view." }
+        val view=views.getJSONObject(viewIndex)
+        require(view.optInt("buffer",0)==0) { "Only the embedded GLB buffer is supported." }
+        return accessor to view
+    }
+    fun readPositions(index:Int):List<Triple<Float,Float,Float>> {
+        val (accessor,view)=viewData(index,"VEC3")
+        require(!accessor.has("sparse")) { "Sparse position accessors are not supported." }
+        val count=accessor.optInt("count",0)
+        val stride=view.optInt("byteStride",12)
+        val start=view.optInt("byteOffset",0)+accessor.optInt("byteOffset",0)
+        val end=start.toLong()+(count-1L)*stride+12L
+        require(count>0 && stride>=12 && start>=0 && end<=view.optInt("byteOffset",0).toLong()+view.optInt("byteLength",0) && end<=binary.size) {
+            "Position accessor data exceeds its GLB buffer view."
+        }
+        val data=ByteBuffer.wrap(binary).order(ByteOrder.LITTLE_ENDIAN)
+        return (0 until count).map { i ->
+            val at=start+i*stride
+            Triple(data.getFloat(at),data.getFloat(at+4),data.getFloat(at+8))
+        }
+    }
+    fun readIndices(index:Int, vertexCount:Int):List<Int> {
+        require(index in 0 until accessors.length()) { "Index accessor is invalid." }
+        val accessor=accessors.getJSONObject(index)
+        require(accessor.optString("type")=="SCALAR") { "Index accessor must be SCALAR." }
+        val viewIndex=accessor.optInt("bufferView",-1)
+        require(viewIndex in 0 until views.length()) { "Index accessor has no valid buffer view." }
+        val view=views.getJSONObject(viewIndex)
+        val component=accessor.optInt("componentType")
+        val bytesPer=when(component){5121->1;5123->2;5125->4;else->error("Unsupported mesh index component type.")}
+        val count=accessor.optInt("count",0)
+        val start=view.optInt("byteOffset",0)+accessor.optInt("byteOffset",0)
+        require(count>0 && start>=0 && start.toLong()+count.toLong()*bytesPer<=view.optInt("byteOffset",0).toLong()+view.optInt("byteLength",0) && start.toLong()+count.toLong()*bytesPer<=binary.size) {
+            "Index accessor data exceeds its GLB buffer view."
+        }
+        val data=ByteBuffer.wrap(binary).order(ByteOrder.LITTLE_ENDIAN)
+        return (0 until count).map { i ->
+            val at=start+i*bytesPer
+            when(component){5121->data.get(at).toInt() and 0xff;5123->data.getShort(at).toInt() and 0xffff;else->data.getInt(at)}
+        }.also { require(it.all { id -> id in 0 until vertexCount }) { "Mesh index is outside the POSITION accessor." } }
+    }
+    fun colorFor(primitive:JSONObject):Triple<String,Float,Float> {
+        val material=materials.optJSONObject(primitive.optInt("material",-1)) ?: return Triple("#56D9E8",.08f,.62f)
+        val pbr=material.optJSONObject("pbrMetallicRoughness") ?: JSONObject()
+        val factor=pbr.optJSONArray("baseColorFactor") ?: JSONArray().put(.34).put(.85).put(.91).put(1.0)
+        fun channel(i:Int)=((factor.optDouble(i,1.0)*255.0).roundToInt().coerceIn(0,255)).toString(16).padStart(2,'0')
+        val hex="#"+channel(0)+channel(1)+channel(2)
+        return Triple(hex,pbr.optDouble("metallicFactor",.08).toFloat(),pbr.optDouble("roughnessFactor",.62).toFloat())
+    }
+    fun transform(p:Triple<Float,Float,Float>,node:JSONObject):Triple<Float,Float,Float> {
+        val matrix=node.optJSONArray("matrix")
+        if(matrix!=null && matrix.length()==16) {
+            val x=p.first;val y=p.second;val z=p.third
+            return Triple(
+                matrix.getDouble(0).toFloat()*x+matrix.getDouble(4).toFloat()*y+matrix.getDouble(8).toFloat()*z+matrix.getDouble(12).toFloat(),
+                matrix.getDouble(1).toFloat()*x+matrix.getDouble(5).toFloat()*y+matrix.getDouble(9).toFloat()*z+matrix.getDouble(13).toFloat(),
+                matrix.getDouble(2).toFloat()*x+matrix.getDouble(6).toFloat()*y+matrix.getDouble(10).toFloat()*z+matrix.getDouble(14).toFloat()
+            )
+        }
+        val t=node.optJSONArray("translation") ?: JSONArray().put(0).put(0).put(0)
+        val s=node.optJSONArray("scale") ?: JSONArray().put(1).put(1).put(1)
+        val q=node.optJSONArray("rotation") ?: JSONArray().put(0).put(0).put(0).put(1)
+        val x=p.first*s.optDouble(0,1.0).toFloat()
+        val y=p.second*s.optDouble(1,1.0).toFloat()
+        val z=p.third*s.optDouble(2,1.0).toFloat()
+        val qx=q.optDouble(0).toFloat();val qy=q.optDouble(1).toFloat();val qz=q.optDouble(2).toFloat();val qw=q.optDouble(3,1.0).toFloat()
+        val tx=2f*(qy*z-qz*y);val ty=2f*(qz*x-qx*z);val tz=2f*(qx*y-qy*x)
+        val rx=x+qw*tx+(qy*tz-qz*ty)
+        val ry=y+qw*ty+(qz*tx-qx*tz)
+        val rz=z+qw*tz+(qx*ty-qy*tx)
+        return Triple(rx+t.optDouble(0).toFloat(),ry+t.optDouble(1).toFloat(),rz+t.optDouble(2).toFloat())
+    }
+    val nodeInstances=mutableMapOf<Int,MutableList<JSONObject>>()
+    for(i in 0 until nodes.length()) {
+        val node=nodes.getJSONObject(i)
+        val meshIndex=node.optInt("mesh",-1)
+        if(meshIndex>=0) nodeInstances.getOrPut(meshIndex){mutableListOf()} += node
+    }
+    val triangles=mutableListOf<NovaRenderTriangle>()
+    for(meshIndex in 0 until meshes.length()) {
+        val mesh=meshes.getJSONObject(meshIndex)
+        val instances=nodeInstances[meshIndex].orEmpty().ifEmpty { listOf(JSONObject()) }
+        val primitives=mesh.optJSONArray("primitives") ?: continue
+        for(primitiveIndex in 0 until primitives.length()) {
+            val primitive=primitives.getJSONObject(primitiveIndex)
+            if(primitive.optInt("mode",4)!=4) continue
+            val attributes=primitive.optJSONObject("attributes") ?: continue
+            val positionIndex=attributes.optInt("POSITION",-1)
+            if(positionIndex<0) continue
+            val positions=readPositions(positionIndex)
+            val ids=if(primitive.has("indices")) readIndices(primitive.getInt("indices"),positions.size) else positions.indices.toList()
+            require(ids.size%3==0) { "Triangle primitive index count must be divisible by three." }
+            val (color,metal,rough)=colorFor(primitive)
+            instances.forEach { node ->
+                for(i in ids.indices step 3) {
+                    triangles += NovaRenderTriangle(
+                        transform(positions[ids[i]],node),
+                        transform(positions[ids[i+1]],node),
+                        transform(positions[ids[i+2]],node),
+                        color,metal,rough
+                    )
+                }
+            }
+        }
+    }
+    return triangles
+}
