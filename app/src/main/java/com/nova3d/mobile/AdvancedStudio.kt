@@ -441,15 +441,15 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
                     runCatching {
                         val source = importedRigGlb ?: error("Import a GLB first.")
                         val importedMap = importedJointNodeByBoneId
-                        if (importedMap != null) applyNovaImportedSkeletonFrame(source, rig, importedMap, rigKeyframes, rigFrame)
+                        if (importedMap != null) appendNovaImportedSkeletonAnimationToGlb(source, rig, importedMap, rigKeyframes)
                         else attachNovaRigToGlb(source,rig,rigKeyframes)
                     }
-                        .onSuccess { pendingRigGlb=it; status=if(importedJointNodeByBoneId != null) "Edited imported skeleton pose baked at frame $rigFrame. Source GLB and original project remain unchanged." else "NOVA skeleton, skin weights, inverse bind matrices and ${rigKeyframes.size} animation key(s) attached to imported GLB." }
+                        .onSuccess { pendingRigGlb=it; status=if(importedJointNodeByBoneId != null) "Animation tracks for ${rigKeyframes.size} imported-skeleton keyframes appended to a new GLB copy." else "NOVA skeleton, skin weights, inverse bind matrices and ${rigKeyframes.size} animation key(s) attached to imported GLB." }
                         .onFailure { status="GLB skin binding failed: ${it.message}" }
                 },
                 enabled=importedRigGlb!=null,
                 modifier=Modifier.fillMaxWidth()
-            ) { Text(if(importedJointNodeByBoneId != null) "Apply edited pose to imported GLB" else "Bind rig + animation to imported GLB") }
+            ) { Text(if(importedJointNodeByBoneId != null) "Export imported skeleton animation" else "Bind rig + animation to imported GLB") }
             OutlinedButton(onClick={pendingRigGlb?.let{saveRigGlb.launch("nova_rigged_model.glb")} ?: run{status="Bind a rig before exporting."}},enabled=pendingRigGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Export rigged GLB") }
             OutlinedButton(
                 onClick={runCatching {
