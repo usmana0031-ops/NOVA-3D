@@ -184,12 +184,21 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var projectSaved by remember { mutableStateOf(false) }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
     var selectedObjectId by remember { mutableStateOf<String?>(null) }
+    var selectedObjectIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showRename by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf("") }
     val selectedObject = objects.firstOrNull { it.id == selectedObjectId }
     fun updateSelected(change: (ScenePrimitive) -> ScenePrimitive) {
         val index = objects.indexOfFirst { it.id == selectedObjectId }
         if (index >= 0) objects = objects.toMutableList().also { it[index] = change(it[index]) }
+    }
+    fun updateSelectedMany(change: (ScenePrimitive) -> ScenePrimitive) {
+        if (selectedObjectIds.isEmpty()) return
+        objects = objects.map { if (it.id in selectedObjectIds) change(it) else it }
+    }
+    fun toggleObjectSelection(id: String) {
+        selectedObjectIds = if (id in selectedObjectIds) selectedObjectIds - id else selectedObjectIds + id
+        selectedObjectId = if (id in selectedObjectIds) selectedObjectIds.firstOrNull() else id
     }
 
     Text("PROJECT  /  $projectName", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
@@ -263,20 +272,20 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("$tool TRANSFORM", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 TextButton(onClick = {
-                    if (selectedObject != null) updateSelected { it.copy(x=0f, y=0f, z=0f, rotation=0f, scale=1f) }
+                    if (selectedObjectIds.isNotEmpty()) updateSelectedMany { it.copy(x=0f, y=0f, z=0f, rotation=0f, scale=1f) }
                     else { x=0f; y=0f; z=0f; rx=0f; ry=0f; rz=0f; uniformScale=1f }
                 }) { Text("Reset", color = Violet, fontSize = 11.sp) }
             }
             if (selectedObject != null) {
-                Text("Editing: ${selectedObject.name}", color = Color.White, fontSize = 11.sp)
+                Text("Editing ${selectedObjectIds.size} selected object(s) • ${selectedObject.name} is the reference", color = Color.White, fontSize = 11.sp)
                 when (tool) {
                     "Move" -> {
-                        AxisSlider("X", selectedObject.x, -3f, 3f) { v -> updateSelected { it.copy(x=v) } }
-                        AxisSlider("Y", selectedObject.y, -3f, 3f) { v -> updateSelected { it.copy(y=v) } }
-                        AxisSlider("Z", selectedObject.z, -3f, 3f) { v -> updateSelected { it.copy(z=v) } }
+                        AxisSlider("X", selectedObject.x, -3f, 3f) { v -> val d=v-selectedObject.x; updateSelectedMany { it.copy(x=(it.x+d).coerceIn(-3f,3f)) } }
+                        AxisSlider("Y", selectedObject.y, -3f, 3f) { v -> val d=v-selectedObject.y; updateSelectedMany { it.copy(y=(it.y+d).coerceIn(-3f,3f)) } }
+                        AxisSlider("Z", selectedObject.z, -3f, 3f) { v -> val d=v-selectedObject.z; updateSelectedMany { it.copy(z=(it.z+d).coerceIn(-3f,3f)) } }
                     }
-                    "Rotate" -> AxisSlider("Y°", selectedObject.rotation, -180f, 180f) { v -> updateSelected { it.copy(rotation=v) } }
-                    else -> AxisSlider("Uniform", selectedObject.scale, 0.2f, 4f) { v -> updateSelected { it.copy(scale=v) } }
+                    "Rotate" -> AxisSlider("Y°", selectedObject.rotation, -180f, 180f) { v -> val d=v-selectedObject.rotation; updateSelectedMany { it.copy(rotation=(it.rotation+d).coerceIn(-180f,180f)) } }
+                    else -> AxisSlider("Uniform", selectedObject.scale, 0.2f, 4f) { v -> val ratio=v/selectedObject.scale.coerceAtLeast(0.001f); updateSelectedMany { it.copy(scale=(it.scale*ratio).coerceIn(0.2f,4f)) } }
                 }
             } else when (tool) {
                 "Move" -> { AxisSlider("X", x, -3f, 3f) { x=it }; AxisSlider("Y", y, -3f, 3f) { y=it }; AxisSlider("Z", z, -3f, 3f) { z=it } }
@@ -338,14 +347,15 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 val copy = selectedObject.copy(id = java.util.UUID.randomUUID().toString(), name = selectedObject.name + " Copy", x = selectedObject.x + 0.45f, groupId = null)
                 objects = objects + copy
                 selectedObjectId = copy.id
+                selectedObjectIds = setOf(copy.id)
             }, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(15.dp)); Text("Duplicate", fontSize = 10.sp)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = {
-                val group = selectedObject.groupId ?: java.util.UUID.randomUUID().toString()
-                objects = objects.map { it.copy(groupId = group) }
+                val group = java.util.UUID.randomUUID().toString()
+                objects = objects.map { if (it.id in selectedObjectIds) it.copy(groupId = group) else it }
             }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel)) {
                 Icon(Icons.Default.Folder, null, modifier = Modifier.size(15.dp)); Text("Group all", fontSize = 10.sp)
             }
@@ -368,17 +378,18 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("OBJECTS (${objects.size + 1})", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                if (selectedObject != null) TextButton(onClick = { objects = objects.filterNot { it.id == selectedObjectId }; selectedObjectId = null }) { Text("Delete selected", color = Color(0xFFFF7B86), fontSize = 10.sp) }
+                Text("OBJECTS (${objects.size + 1}) • SELECTED ${selectedObjectIds.size}", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (selectedObjectIds.isNotEmpty()) TextButton(onClick = { objects = objects.filterNot { it.id in selectedObjectIds }; selectedObjectIds = emptySet(); selectedObjectId = null }) { Text("Delete selected", color = Color(0xFFFF7B86), fontSize = 10.sp) }
             }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (selectedObjectId == null) Violet.copy(alpha=.18f) else Color.Transparent).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.ViewInAr, tint = Violet, contentDescription = null); Spacer(Modifier.width(8.dp))
                 Text(if (modelUri == null) "NOVA Starter / Imported Model" else "Imported Model", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f)); Text("MODEL", color = Muted, fontSize = 9.sp)
             }
             objects.forEach { obj ->
-                Surface(onClick = { selectedObjectId = obj.id }, color = if (selectedObjectId == obj.id) Violet.copy(alpha=.22f) else Color.Transparent, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                val isSelected = obj.id in selectedObjectIds
+                Surface(onClick = { toggleObjectSelection(obj.id) }, color = if (isSelected) Violet.copy(alpha=.22f) else Color.Transparent, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (obj.type == "sphere") Icons.Default.Circle else Icons.Default.ViewInAr, tint = if (selectedObjectId == obj.id) Cyan else Muted, modifier = Modifier.size(18.dp), contentDescription = null)
+                        Icon(if (isSelected) Icons.Default.CheckCircle else if (obj.type == "sphere") Icons.Default.Circle else Icons.Default.ViewInAr, tint = if (isSelected) Cyan else Muted, modifier = Modifier.size(18.dp), contentDescription = null)
                         Spacer(Modifier.width(8.dp)); Text(obj.name, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f)); if (obj.groupId != null) Text("GROUP", color = Cyan, fontSize = 8.sp); Text(obj.type.uppercase(), color = Muted, fontSize = 9.sp)
                     }
                 }
@@ -387,7 +398,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         }
     }
     Spacer(Modifier.height(6.dp))
-    Text("Drag to orbit • Pinch to zoom • Transform sliders edit the loaded model", color = Muted, fontSize = 10.sp)
+    Text("Tap hierarchy rows to multi-select • Transform sliders edit all selected objects relative to the first selection", color = Muted, fontSize = 10.sp)
 }
 
 @Composable
