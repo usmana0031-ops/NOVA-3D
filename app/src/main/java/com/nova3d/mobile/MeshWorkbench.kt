@@ -216,6 +216,36 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
         }
         return current
     }
+    fun transform(translateX: Float = 0f, translateY: Float = 0f, translateZ: Float = 0f,
+                   rotateXDegrees: Float = 0f, rotateYDegrees: Float = 0f, rotateZDegrees: Float = 0f,
+                   uniformScale: Float = 1f): EditableMesh {
+        require(listOf(translateX, translateY, translateZ, rotateXDegrees, rotateYDegrees, rotateZDegrees, uniformScale).all { it.isFinite() }) {
+            "Mesh transform values must be finite."
+        }
+        require(uniformScale in 0.01f..100f) { "Mesh scale must be between 0.01 and 100." }
+        val rx = Math.toRadians(rotateXDegrees.toDouble())
+        val ry = Math.toRadians(rotateYDegrees.toDouble())
+        val rz = Math.toRadians(rotateZDegrees.toDouble())
+        val cx = kotlin.math.cos(rx).toFloat(); val sx = kotlin.math.sin(rx).toFloat()
+        val cy = kotlin.math.cos(ry).toFloat(); val sy = kotlin.math.sin(ry).toFloat()
+        val cz = kotlin.math.cos(rz).toFloat(); val sz = kotlin.math.sin(rz).toFloat()
+        val center = if (vertices.isEmpty()) MeshPoint(0f, 0f, 0f) else
+            vertices.reduce { a, b -> a + b } * (1f / vertices.size)
+        val transformed = vertices.map { point ->
+            val p = (point - center) * uniformScale
+            val x1 = p.x
+            val y1 = p.y * cx - p.z * sx
+            val z1 = p.y * sx + p.z * cx
+            val x2 = x1 * cy + z1 * sy
+            val y2 = y1
+            val z2 = -x1 * sy + z1 * cy
+            val x3 = x2 * cz - y2 * sz
+            val y3 = x2 * sz + y2 * cz
+            val z3 = z2
+            MeshPoint(x3 + center.x + translateX, y3 + center.y + translateY, z3 + center.z + translateZ)
+        }
+        return copy(vertices = transformed)
+    }
     fun toObj(): String = buildString {
         append("# NOVA 3D editable polygon mesh\n")
         vertices.forEach { append("v ${it.x} ${it.y} ${it.z}\n") }
@@ -274,6 +304,12 @@ fun MeshWorkbenchScreen() {
     val context = LocalContext.current
     var pendingObj by remember { mutableStateOf("") }
     var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
+    var redo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
+    var moveX by remember { mutableFloatStateOf(0f) }
+    var moveY by remember { mutableFloatStateOf(0f) }
+    var moveZ by remember { mutableFloatStateOf(0f) }
+    var rotateY by remember { mutableFloatStateOf(0f) }
+    var scaleMesh by remember { mutableFloatStateOf(1f) }
     val openObj = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             val result = runCatching {
@@ -283,6 +319,7 @@ fun MeshWorkbenchScreen() {
             }
             result.onSuccess { imported ->
                 undo = (undo + mesh).takeLast(20)
+                redo = emptyList()
                 mesh = imported
                 selectedFace = 0
                 message = "OBJ imported • ${imported.vertices.size} vertices, ${imported.faces.size} faces."
@@ -302,7 +339,7 @@ fun MeshWorkbenchScreen() {
     fun apply(next: EditableMesh, label: String) {
         val errors=next.validate()
         if(errors.isNotEmpty()) { message="Operation blocked: ${errors.first()}"; return }
-        undo=(undo+mesh).takeLast(20); mesh=next
+        undo=(undo+mesh).takeLast(20); redo=emptyList(); mesh=next
         selectedFace=(next.faces.size-1).coerceAtLeast(0)
         message="$label complete • topology validated."
     }
@@ -424,6 +461,21 @@ fun MeshWorkbenchScreen() {
             OutlinedButton(onClick={apply(mesh.triangulateFace(selectedFace),"Triangulate")},modifier=Modifier.fillMaxWidth()) { Text("Triangulate selected face") }
         } }
         Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("WHOLE MESH TRANSFORM", style=MaterialTheme.typography.titleMedium)
+            Text("Move X: ${"%.2f".format(moveX)}")
+            Slider(value=moveX, onValueChange={moveX=it}, valueRange=-2f..2f)
+            Text("Move Y: ${"%.2f".format(moveY)}")
+            Slider(value=moveY, onValueChange={moveY=it}, valueRange=-2f..2f)
+            Text("Move Z: ${"%.2f".format(moveZ)}")
+            Slider(value=moveZ, onValueChange={moveZ=it}, valueRange=-2f..2f)
+            Text("Rotate Y: ${rotateY.toInt()}°")
+            Slider(value=rotateY, onValueChange={rotateY=it}, valueRange=-180f..180f)
+            Text("Uniform scale: ${"%.2f".format(scaleMesh)}×")
+            Slider(value=scaleMesh, onValueChange={scaleMesh=it}, valueRange=.1f..3f)
+            Button(onClick={apply(mesh.transform(moveX,moveY,moveZ,rotateYDegrees=rotateY,uniformScale=scaleMesh),"Transform")}, modifier=Modifier.fillMaxWidth()) { Text("Apply whole-mesh transform") }
+            OutlinedButton(onClick={moveX=0f;moveY=0f;moveZ=0f;rotateY=0f;scaleMesh=1f}, modifier=Modifier.fillMaxWidth()) { Text("Reset transform controls") }
+        } }
+        Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("MESH TRANSFORMS", style=MaterialTheme.typography.titleMedium)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf("x", "y", "z").forEachIndexed { index, axis ->
@@ -439,8 +491,15 @@ fun MeshWorkbenchScreen() {
             Text("MESH REFINEMENT", style=MaterialTheme.typography.titleMedium)
             Button(onClick={apply(mesh.smooth(1,.2f),"Smooth")},modifier=Modifier.fillMaxWidth()) { Text("Smooth vertices") }
             OutlinedButton(onClick={apply(mesh.flipNormals(),"Flip normals")},modifier=Modifier.fillMaxWidth()) { Text("Flip all face normals") }
-            OutlinedButton(onClick={if(undo.isNotEmpty()){mesh=undo.last();undo=undo.dropLast(1);selectedFace=selectedFace.coerceAtMost(mesh.faces.lastIndex);message="Undo restored previous mesh."}},enabled=undo.isNotEmpty(),modifier=Modifier.fillMaxWidth()) { Text("Undo mesh operation") }
-            OutlinedButton(onClick={mesh=EditableMesh.cube();selectedFace=1;undo=emptyList();message="Reset to clean cube mesh."},modifier=Modifier.fillMaxWidth()) { Text("Reset mesh") }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick={
+                    if(undo.isNotEmpty()){redo=(redo+mesh).takeLast(20);mesh=undo.last();undo=undo.dropLast(1);selectedFace=selectedFace.coerceAtMost(mesh.faces.lastIndex);message="Undo restored previous mesh."}
+                },enabled=undo.isNotEmpty(),modifier=Modifier.weight(1f)) { Text("Undo") }
+                OutlinedButton(onClick={
+                    if(redo.isNotEmpty()){undo=(undo+mesh).takeLast(20);mesh=redo.last();redo=redo.dropLast(1);selectedFace=selectedFace.coerceAtMost(mesh.faces.lastIndex);message="Redo restored next mesh state."}
+                },enabled=redo.isNotEmpty(),modifier=Modifier.weight(1f)) { Text("Redo") }
+            }
+            OutlinedButton(onClick={mesh=EditableMesh.cube();selectedFace=1;undo=emptyList();redo=emptyList();message="Reset to clean cube mesh."},modifier=Modifier.fillMaxWidth()) { Text("Reset mesh") }
         } }
         Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Text("OBJ PREVIEW", style=MaterialTheme.typography.titleMedium)
