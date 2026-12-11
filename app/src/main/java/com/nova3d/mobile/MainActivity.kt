@@ -598,15 +598,18 @@ private fun Nova3DApp() {
     var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
     var activeProjectName by remember { mutableStateOf(projectPrefs.getString("active_project_name", "Untitled Scene") ?: "Untitled Scene") }
     fun savePreviewAsset(bytes: ByteArray, label: String) {
+        val targetProjectId = activeProjectId
         previewScope.launch {
             val savedFile = withContext(Dispatchers.IO) {
-                val projectDir = java.io.File(context.filesDir, "projects/" + activeProjectId)
+                val projectDir = java.io.File(context.filesDir, "projects/" + targetProjectId)
                 check(projectDir.exists() || projectDir.mkdirs()) { "Could not create the project asset folder." }
                 java.io.File(projectDir, label + ".glb").apply { writeBytes(bytes) }
             }
-            rigPreviewUri = Uri.fromFile(savedFile).toString()
-            projectPrefs.edit().putString("custom_mesh_uri", rigPreviewUri).apply()
-            selected = "Studio"
+            if (activeProjectId == targetProjectId) {
+                rigPreviewUri = Uri.fromFile(savedFile).toString()
+                projectPrefs.edit().putString("custom_mesh_uri", rigPreviewUri).apply()
+                selected = "Studio"
+            }
         }
     }
     fun persistProjects(next: List<NovaProject>) {
