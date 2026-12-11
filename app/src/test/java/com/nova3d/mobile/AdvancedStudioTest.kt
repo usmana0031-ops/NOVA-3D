@@ -207,4 +207,16 @@ class AdvancedStudioTest {
         assertTrue(runCatching { embedPngTextureInGlb(fixtureUvGlb(), byteArrayOf(1,2,3,4)) }.isFailure)
     }
 
+    @Test fun rigJsonRoundTripPreservesHierarchyAndNormalizedWeights() {
+        val original = NovaRigDocument.humanoid().setWeight(3, "root", 0.25f)
+        val restored = NovaRigDocument.fromJson(original.toJson())
+        assertEquals(original.bones.map { it.id }, restored.bones.map { it.id })
+        assertEquals(1f, restored.normalizedWeights(3).sumOf { it.weight.toDouble() }.toFloat(), 0.0001f)
+        assertTrue(restored.validate().isEmpty())
+    }
+
+    @Test fun rigJsonImportRejectsUnknownFormat() {
+        assertTrue(runCatching { NovaRigDocument.fromJson("""{"format":"other"}""") }.isFailure)
+    }
+
 }
