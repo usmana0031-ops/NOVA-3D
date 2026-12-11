@@ -283,6 +283,8 @@ fun AdvancedRiggingScreen() {
     var ikTargetY by remember { mutableFloatStateOf(.55f) }
     var status by remember { mutableStateOf("Starter humanoid skeleton • edit bone poses, skin weights and two-bone IK.") }
     var pending by remember { mutableStateOf("") }
+    var importedRigGlb by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingRigGlb by remember { mutableStateOf<ByteArray?>(null) }
     val context= LocalContext.current
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri:Uri? ->
         if(uri!=null) runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(pending.toByteArray())}?:error("Cannot open rig destination.")}.onSuccess{status="Rig JSON exported."}.onFailure{status="Rig export failed: ${it.message}"}
@@ -290,11 +292,46 @@ fun AdvancedRiggingScreen() {
     val openRig=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
         if(uri!=null) runCatching{context.contentResolver.openInputStream(uri)?.use{NovaRigDocument.fromJson(String(it.readBytes(),Charsets.UTF_8))}?:error("Cannot read rig file.")}.onSuccess{rig=it;selected=it.bones.first().id;status="Rig document imported and validated."}.onFailure{status="Rig import failed: ${it.message}"}
     }
+    val openRigGlb=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
+        if(uri!=null) runCatching {
+            val bytes=context.contentResolver.openInputStream(uri)?.use{it.readBytes()} ?: error("Cannot read imported GLB.")
+            val count=glbSharedMeshVertexCount(bytes)
+            val rootId=rig.bones.firstOrNull{it.parentId==null}?.id ?: error("Rig needs a root bone.")
+            bytes to (0 until count).associateWith{listOf(NovaInfluence(rootId,1f))}
+        }.onSuccess { (bytes,weights) ->
+            importedRigGlb=bytes
+            rig=rig.copy(weights=weights)
+            selectedVertex=0
+            status="Imported GLB loaded • ${weights.size} vertices initialized to root bone weights."
+        }.onFailure { status="Rig model import failed: ${it.message}" }
+    }
+    val saveRigGlb=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")){uri:Uri? ->
+        if(uri!=null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use{it.write(pendingRigGlb ?: error("No skinned GLB generated."))} ?: error("Cannot open skinned GLB destination.")
+        }.onSuccess{status="Rig-bound GLB exported."}.onFailure{status="Skinned GLB export failed: ${it.message}"}
+    }
     val bone=rig.bones.firstOrNull{it.id==selected}
+    val maxVertexIndex=(rig.weights.keys.maxOrNull() ?: 23).coerceAtLeast(0)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text("NOVA ADVANCED RIGGING",style=MaterialTheme.typography.titleLarge)
         Text("Bone hierarchy • pose transforms • normalized vertex influence data • offline rig import/export",style=MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick={openRig.launch(arrayOf("application/json","text/*"))},modifier=Modifier.fillMaxWidth()) { Text("Import existing rig JSON") }
+        Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("IMPORTED GLB SKIN BINDING",style=MaterialTheme.typography.titleMedium)
+            Text(if(importedRigGlb==null) "Import a binary GLB to bind this skeleton and its vertex weights." else "Model loaded • ${rig.weights.size} vertices • ready for skin binding.",style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick={openRigGlb.launch(arrayOf("model/gltf-binary","application/octet-stream"))},modifier=Modifier.fillMaxWidth()) { Text("Import GLB for rigging") }
+            Button(
+                onClick={
+                    runCatching { attachNovaRigToGlb(importedRigGlb ?: error("Import a GLB first."),rig) }
+                        .onSuccess { pendingRigGlb=it; status="NOVA skeleton, JOINTS_0, WEIGHTS_0 and inverse bind matrices attached to imported GLB." }
+                        .onFailure { status="GLB skin binding failed: ${it.message}" }
+                },
+                enabled=importedRigGlb!=null,
+                modifier=Modifier.fillMaxWidth()
+            ) { Text("Bind rig to imported GLB") }
+            OutlinedButton(onClick={pendingRigGlb?.let{saveRigGlb.launch("nova_rigged_model.glb")} ?: run{status="Bind a rig before exporting."}},enabled=pendingRigGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Export rigged GLB") }
+            Text("Supported: embedded GLB, FLOAT POSITION accessors and mesh primitives sharing one vertex count.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
+        } }
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("SKELETON HIERARCHY",style=MaterialTheme.typography.titleMedium)
             rig.bones.forEach { b ->
@@ -318,7 +355,7 @@ fun AdvancedRiggingScreen() {
             Text("Vertex 0 normalized influences: ${rig.normalizedWeights(0).joinToString { "${it.boneId}: ${"%.2f".format(it.weight)}" }}")
             Text("Total weighted vertices: ${rig.weights.size}")
             Text("Selected vertex: $selectedVertex")
-            Slider(value=selectedVertex.toFloat(),onValueChange={selectedVertex=it.roundToInt().coerceIn(0,23)},valueRange=0f..23f,steps=22)
+            Slider(value=selectedVertex.toFloat(),onValueChange={selectedVertex=it.roundToInt().coerceIn(0,maxVertexIndex)},valueRange=0f..maxVertexIndex.toFloat(),steps=(maxVertexIndex-1).coerceAtLeast(0))
             rig.bones.forEach { influenceBone ->
                 val weight=rig.weights[selectedVertex].orEmpty().firstOrNull{it.boneId==influenceBone.id}?.weight ?: 0f
                 Text("${influenceBone.name} weight: ${"%.2f".format(weight)}")
@@ -332,7 +369,7 @@ fun AdvancedRiggingScreen() {
             val ik=solveNovaTwoBoneIk(ikTargetX,ikTargetY,.65f,.65f)
             Text("IK solution • shoulder ${ik.rootDegrees.toInt()}° • elbow ${ik.jointDegrees.toInt()}°")
             OutlinedButton(onClick={rig=rig.copy(bones=rig.bones.map{when(it.id){"arm_l"->it.copy(rotation=ik.rootDegrees);"arm_r"->it.copy(rotation=ik.jointDegrees);else->it}});status="Two-bone IK pose applied to arm controls."},modifier=Modifier.fillMaxWidth()){Text("Apply IK to arm bones")}
-            Text("Rig data is NOVA-native; imported GLB skin binding and vertex deformation still need integration.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
+            Text("Rig controls and skin weights export to glTF JOINTS_0 / WEIGHTS_0. Bone animation playback and live viewport deformation remain separate follow-up work.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
             Button(onClick={val errors=rig.validate();status=if(errors.isEmpty()) "Rig validation passed • ${rig.bones.size} bones • ${rig.weights.size} weighted vertices." else errors.first()},modifier=Modifier.fillMaxWidth()){Text("Validate rig")}
             OutlinedButton(onClick={pending=rig.toJson();save.launch("nova_rig.json")},modifier=Modifier.fillMaxWidth()){Text("Export rig JSON")}
         } }
