@@ -682,6 +682,10 @@ private fun Nova3DApp() {
                                 pendingObjExport = content
                                 exportObj.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.obj")
                             },
+                            onExportGlb = { content ->
+                                pendingGlbExport = content
+                                exportGlb.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.glb")
+                            },
                             onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) })
                     }
                     "Projects" -> ProjectsScreen(projects, activeProjectId,
@@ -728,7 +732,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (ByteArray) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -1567,11 +1571,9 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     Spacer(Modifier.height(6.dp))
     OutlinedButton(
         onClick = {
-            pendingGlbExport = runCatching { exportNovaPrimitivesToGlb(objects) }.getOrElse {
-                projectIoMessage = "GLB export failed: ${it.message ?: "no visible objects"}"
-                null
-            }
-            if (pendingGlbExport != null) exportGlb.launch("${projectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.glb")
+            runCatching { exportNovaPrimitivesToGlb(objects) }
+                .onSuccess(onExportGlb)
+                .onFailure { /* The parent reports file-writing errors; empty scenes are disabled. */ }
         },
         enabled = objects.any { it.visible },
         modifier = Modifier.fillMaxWidth().height(44.dp),
