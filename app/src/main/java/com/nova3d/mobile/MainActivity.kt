@@ -636,6 +636,10 @@ private fun Nova3DApp() {
         val snapshot = runCatching { JSONObject(project.snapshot) }.getOrNull()
         if (snapshot != null) {
             val uri = snapshot.optString("model_uri").takeIf { it.isNotBlank() }
+            val meshUri = snapshot.optString("custom_mesh_uri").takeIf { raw ->
+                val path = runCatching { Uri.parse(raw).path }.getOrNull()
+                !path.isNullOrBlank() && java.io.File(path).exists()
+            }
             projectPrefs.edit()
                 .putFloat("x", snapshot.optDouble("x", 0.0).toFloat())
                 .putFloat("y", snapshot.optDouble("y", 0.0).toFloat())
@@ -653,14 +657,14 @@ private fun Nova3DApp() {
                 .putFloat("light_power", snapshot.optDouble("light_power", 12000.0).toFloat().coerceIn(1000f, 50000f))
                 .putBoolean("light_enabled", snapshot.optBoolean("light_enabled", false))
                 .putString("model_uri", uri)
-                .putString("custom_mesh_uri", snapshot.optString("custom_mesh_uri").takeIf { it.isNotBlank() })
+                .putString("custom_mesh_uri", meshUri)
                 .putString("objects_json", snapshot.optString("objects_json", "[]"))
                 .putString("animation_json", snapshot.optString("animation_json", "[]"))
                 .putString("animation_easing", snapshot.optString("animation_easing", "Linear"))
                 .putString("imported_node_edits", snapshot.optString("imported_node_edits", "[]"))
                 .apply()
             modelUri = uri
-            rigPreviewUri = snapshot.optString("custom_mesh_uri").takeIf { it.isNotBlank() }
+            rigPreviewUri = meshUri
         }
         activeProjectId = project.id
         activeProjectName = project.name
