@@ -71,6 +71,23 @@ class EditableMeshTest {
         assertEquals(source.faces,smooth.faces)
         assertEquals(source.vertices.size,smooth.vertices.size)
     }
+    @Test fun objImportSupportsPolygonAndNegativeIndices() {
+        val source = """
+            # simple triangle with negative indices
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            f -3 -2 -1
+        """.trimIndent()
+        val mesh = EditableMesh.fromObj(source)
+        assertEquals(3, mesh.vertices.size)
+        assertEquals(listOf(0, 1, 2), mesh.faces.single().vertices)
+        assertTrue(mesh.validate().isEmpty())
+    }
+    @Test fun objImportRejectsInvalidFaceIndices() {
+        val source = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 8"
+        assertTrue(runCatching { EditableMesh.fromObj(source) }.isFailure)
+    }
     @Test fun objExportHasVerticesAndFaces() {
         val obj=EditableMesh.cube().toObj()
         assertTrue(obj.contains("v "))
