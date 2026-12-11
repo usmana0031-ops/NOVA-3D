@@ -26,8 +26,8 @@ NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose a
 
 - Polygon mesh data model with vertex/face topology validation.
 - Face extrusion and inset replace the source polygon with side walls and a cap, avoiding the internal overlapping face that previously made the result non-manifold.
-- Face fan subdivision, Laplacian smoothing, OBJ text serialization and a 20-step operation undo stack.
-- Automated unit tests verify closed-edge manifold topology after cube-face extrusion and inset, alongside cube validity, subdivision, smoothing and OBJ export.
+- Face fan subdivision, selected-face triangulation, face-normal flipping, Laplacian smoothing, OBJ import/export (including slash-form and negative face indices) and a 20-step operation undo stack.
+- Automated unit tests verify closed-edge manifold topology after cube-face extrusion, inset, triangulation and normal flipping, alongside OBJ import/export (including negative indices), cube validity, subdivision and smoothing.
 - OBJ saving is exposed through Android's document picker.
 - Current limitation: Mesh Lab is a separate modelling workbench; it is not yet wired into the Filament viewport or imported GLB node graph. Face selection is currently stepped through Previous/Next controls rather than selected directly in a 3D mesh viewport.
 
