@@ -665,7 +665,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         val p = Position(obj.x, obj.y, obj.z)
                         val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
                         val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
-                        val material = remember(engine, materialLoader, obj.colorHex) {
+                        val material = remember(engine, materialLoader, obj.colorHex, obj.metallic, obj.roughness) {
                             materialLoader.createColorInstance(novaColor(obj.colorHex), metallic = obj.metallic.coerceIn(0f, 1f), roughness = obj.roughness.coerceIn(0.04f, 1f))
                         }
                         if (obj.type == "sphere") {
