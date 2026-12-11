@@ -379,7 +379,7 @@ fun AdvancedRiggingScreen() {
 
 /* Offline CPU still renderer for NOVA primitive scenes. */
 internal data class NovaRenderSettings(val width:Int=1024,val height:Int=1024,val exposure:Float=1f,val ambient:Float=.28f,val samples:Int=1)
-internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSettings):Bitmap {
+internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSettings,glbTriangles:List<NovaRenderTriangle> = emptyList()):Bitmap {
     require(settings.width in 128..2048 && settings.height in 128..2048)
     require(settings.exposure.isFinite() && settings.exposure in .1f..4f)
     val w=settings.width;val h=settings.height
@@ -398,7 +398,9 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
         return Triple(obj.x+x3,obj.y+y3,obj.z+z)
     }
     val visible=objects.filter{it.visible}
-    val extent=visible.maxOfOrNull{max(max(abs(it.x)+it.scale*it.scaleX,abs(it.y)+it.scale*it.scaleY),abs(it.z)+it.scale*it.scaleZ)}?.coerceAtLeast(1f)?:2f
+    val primitiveExtent=visible.maxOfOrNull{max(max(abs(it.x)+it.scale*it.scaleX,abs(it.y)+it.scale*it.scaleY),abs(it.z)+it.scale*it.scaleZ)} ?: 0f
+    val importedExtent=glbTriangles.flatMap{listOf(it.a,it.b,it.c)}.maxOfOrNull{max(max(abs(it.first),abs(it.second)),abs(it.third))} ?: 0f
+    val extent=max(max(primitiveExtent,importedExtent),1f)
     val focal=min(w,h)*.78f/extent
     fun project(p:Triple<Float,Float,Float>):Triple<Float,Float,Float>{
         val cameraZ=p.third+5f
@@ -413,6 +415,28 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
         fun ch(v:Int)= (v*intensity).roundToInt().coerceIn(0,255)
         return AndroidColor.rgb(ch(AndroidColor.red(c)),ch(AndroidColor.green(c)),ch(AndroidColor.blue(c)))
     }
+    fun drawTriangle(va:Triple<Float,Float,Float>,vb:Triple<Float,Float,Float>,vc:Triple<Float,Float,Float>,hex:String,metal:Float,rough:Float) {
+        val a=project(va);val b=project(vb);val c=project(vc)
+        val abx=b.first-a.first;val aby=b.second-a.second;val abz=b.third-a.third
+        val acx=c.first-a.first;val acy=c.second-a.second;val acz=c.third-a.third
+        var nx=aby*acz-abz*acy;var ny=abz*acx-abx*acz;var nz=abx*acy-aby*acx
+        val nl=sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(1e-6f);nx/=nl;ny/=nl;nz/=nl
+        val color=shade(hex,nx,ny,nz,metal,rough)
+        val minX=floor(min(a.first,min(b.first,c.first))).toInt().coerceIn(0,w-1);val maxX=ceil(max(a.first,max(b.first,c.first))).toInt().coerceIn(0,w-1)
+        val minY=floor(min(a.second,min(b.second,c.second))).toInt().coerceIn(0,h-1);val maxY=ceil(max(a.second,max(b.second,c.second))).toInt().coerceIn(0,h-1)
+        val denom=(b.second-c.second)*(a.first-c.first)+(c.first-b.first)*(a.second-c.second)
+        if(abs(denom)<1e-6f)return
+        for(py in minY..maxY) for(px in minX..maxX) {
+            val u=((b.second-c.second)*(px-a.first)+(c.first-b.first)*(py-a.second))/denom
+            val v=((c.second-a.second)*(px-a.first)+(a.first-c.first)*(py-a.second))/denom
+            val t=1f-u-v
+            if(u>=0f&&v>=0f&&t>=0f) {
+                val z=u*a.third+v*b.third+t*c.third
+                val idx=py*w+px
+                if(z<depth[idx]) { depth[idx]=z; pixels[idx]=color }
+            }
+        }
+    }
     visible.forEach{obj->
         val mesh=when(obj.type){
             "sphere"->{val v=mutableListOf<Triple<Float,Float,Float>>();val f=mutableListOf<List<Int>>();val rings=10;val seg=16
@@ -422,31 +446,12 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
             else->{val v=listOf(Triple(-.5f,-.5f,-.5f),Triple(.5f,-.5f,-.5f),Triple(.5f,.5f,-.5f),Triple(-.5f,.5f,-.5f),Triple(-.5f,-.5f,.5f),Triple(.5f,-.5f,.5f),Triple(.5f,.5f,.5f),Triple(-.5f,.5f,.5f))
                 val f=listOf(listOf(0,3,2,1),listOf(4,5,6,7),listOf(0,1,5,4),listOf(3,7,6,2),listOf(0,4,7,3),listOf(1,2,6,5));v to f}
         }
-        val transformed=mesh.first.map{project(vertex(obj,it))}
+        val transformed=mesh.first.map{vertex(obj,it)}
         mesh.second.forEach{face->for(i in 1 until face.lastIndex){
-            val a=transformed[face[0]];val b=transformed[face[i]];val c=transformed[face[i+1]]
-            val abx=b.first-a.first;val aby=b.second-a.second;val abz=b.third-a.third
-            val acx=c.first-a.first;val acy=c.second-a.second;val acz=c.third-a.third
-            var nx=aby*acz-abz*acy;var ny=abz*acx-abx*acz;var nz=abx*acy-aby*acx
-            val nl=sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(1e-6f);nx/=nl;ny/=nl;nz/=nl
-            val color=shade(obj.colorHex,nx,ny,nz,obj.metallic,obj.roughness)
-            val minX=floor(min(a.first,min(b.first,c.first))).toInt().coerceIn(0,w-1);val maxX=ceil(max(a.first,max(b.first,c.first))).toInt().coerceIn(0,w-1)
-            val minY=floor(min(a.second,min(b.second,c.second))).toInt().coerceIn(0,h-1);val maxY=ceil(max(a.second,max(b.second,c.second))).toInt().coerceIn(0,h-1)
-            val denom=(b.second-c.second)*(a.first-c.first)+(c.first-b.first)*(a.second-c.second)
-            if(abs(denom)>=1e-6f) {
-                for(py in minY..maxY) for(px in minX..maxX) {
-                    val u=((b.second-c.second)*(px-a.first)+(c.first-b.first)*(py-a.second))/denom
-                    val v=((c.second-a.second)*(px-a.first)+(a.first-c.first)*(py-a.second))/denom
-                    val t=1f-u-v
-                    if(u>=0f&&v>=0f&&t>=0f) {
-                        val z=u*a.third+v*b.third+t*c.third
-                        val idx=py*w+px
-                        if(z<depth[idx]) { depth[idx]=z; pixels[idx]=color }
-                    }
-                }
-            }
+            drawTriangle(transformed[face[0]],transformed[face[i]],transformed[face[i+1]],obj.colorHex,obj.metallic,obj.roughness)
         }}
     }
+    glbTriangles.forEach { drawTriangle(it.a,it.b,it.c,it.colorHex,it.metallic,it.roughness) }
     bitmap.setPixels(pixels,0,w,0,0,w,h)
     return bitmap
 }
