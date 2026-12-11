@@ -667,14 +667,16 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
 internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>, onPreviewInFilament: (ByteArray) -> Unit = {}) {
     var active by remember { mutableStateOf("UV / Texture") }
     Column(Modifier.fillMaxSize()) {
-        ScrollableTabRow(selectedTabIndex=listOf("UV / Texture","Rigging","Render").indexOf(active).coerceAtLeast(0)) {
-            listOf("UV / Texture","Rigging","Render").forEach { tab ->
+        val tabs = listOf("UV / Texture","Rigging","Render","AI Provider")
+        ScrollableTabRow(selectedTabIndex=tabs.indexOf(active).coerceAtLeast(0)) {
+            tabs.forEach { tab ->
                 Tab(selected=active==tab,onClick={active=tab},text={Text(tab,fontSize=12.sp)})
             }
         }
         when(active) {
             "UV / Texture" -> UvTextureStudioScreen()
             "Rigging" -> AdvancedRiggingScreen(onPreviewInFilament)
+            "AI Provider" -> NovaAiProviderSettingsScreen()
             else -> NovaRenderStudioScreen(objects)
         }
     }
