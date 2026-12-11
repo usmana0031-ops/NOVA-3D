@@ -127,6 +127,17 @@ internal data class ScenePrimitive(
     val visible: Boolean = true
 )
 
+/** Pure per-frame transform for editable rain/snow scene particles. */
+internal fun animateAtmospherePrimitive(obj: ScenePrimitive, frame: Int): ScenePrimitive {
+    if (obj.groupId != "atmosphere" ||
+        !(obj.name.startsWith("Rain drop") || obj.name.startsWith("Snow flake"))) return obj
+    val range = 6.0f
+    val minimumY = -0.65f
+    val offset = (obj.y - minimumY - frame.coerceAtLeast(0) * 0.035f)
+    val wrapped = ((offset % range) + range) % range
+    return obj.copy(y = minimumY + wrapped)
+}
+
 internal data class NovaKeyframe(
     val objectId: String, val frame: Int,
     val x: Float, val y: Float, val z: Float,
@@ -927,6 +938,16 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     var projectSaved by remember { mutableStateOf(false) }
     var autoSaveStatus by remember { mutableStateOf("Auto-save ready") }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
+    var weatherFrame by remember { mutableIntStateOf(0) }
+    val hasAnimatedWeather = objects.any { it.name.startsWith("Rain drop") || it.name.startsWith("Snow flake") }
+    LaunchedEffect(hasAnimatedWeather) {
+        if (hasAnimatedWeather) {
+            while (true) {
+                delay(80)
+                weatherFrame = (weatherFrame + 1) % 10000
+            }
+        }
+    }
     var animationFrames by remember { mutableStateOf(loadAnimationKeyframes(prefs.getString("animation_json", null))) }
     var cameraKeyframes by remember { mutableStateOf(loadCameraKeyframes(prefs.getString("camera_animation_json", null))) }
     var animationEasing by remember { mutableStateOf(prefs.getString("animation_easing", "Linear") ?: "Linear") }
@@ -1440,9 +1461,10 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
                     if (obj.visible) {
                         val isSelected = obj.id in selectedObjectIds
                         key(obj.id, isSelected) {
-                            val p = Position(obj.x, obj.y, obj.z)
-                            val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
-                            val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
+                            val renderedObject = animateAtmospherePrimitive(obj, weatherFrame)
+                            val p = Position(renderedObject.x, renderedObject.y, renderedObject.z)
+                            val r = Rotation(renderedObject.rotationX, renderedObject.rotation, renderedObject.rotationZ)
+                            val sc = Scale(renderedObject.scale * renderedObject.scaleX, renderedObject.scaleY * renderedObject.scale, renderedObject.scaleZ * renderedObject.scale)
                             val material = remember(engine, materialLoader, obj.colorHex, obj.metallic, obj.roughness, isSelected) {
                                 materialLoader.createColorInstance(novaDisplayColor(obj.colorHex, isSelected), metallic = obj.metallic.coerceIn(0f, 1f), roughness = obj.roughness.coerceIn(0.04f, 1f))
                             }
