@@ -23,6 +23,9 @@ import androidx.compose.runtime.*
 import io.github.sceneview.node.ModelNode as SceneModelNode
 import io.github.sceneview.node.Node as SceneNode
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -578,6 +581,8 @@ private fun Nova3DApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val projectPrefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     var modelUri by remember { mutableStateOf<String?>(projectPrefs.getString("model_uri", null)) }
+    var rigPreviewUri by remember { mutableStateOf<String?>(null) }
+    val previewScope = rememberCoroutineScope()
     var projects by remember { mutableStateOf(loadProjects(projectPrefs.getString("projects_json", null))) }
     var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
     var activeProjectName by remember { mutableStateOf(projectPrefs.getString("active_project_name", "Untitled Scene") ?: "Untitled Scene") }
@@ -602,6 +607,7 @@ private fun Nova3DApp() {
             .putString("imported_node_edits", "[]")
             .apply()
         modelUri = null
+        rigPreviewUri = null
 
         val snapshot = runCatching { JSONObject(project.snapshot) }.getOrNull()
         if (snapshot != null) {
@@ -706,6 +712,7 @@ private fun Nova3DApp() {
                 )
             }
             modelUri = selectedUri.toString()
+            rigPreviewUri = null
             projectPrefs.edit().putString("model_uri", selectedUri.toString()).putString("imported_node_edits", "[]").apply()
             selected = "Studio"
             if (permissionResult.isFailure) {
@@ -801,7 +808,7 @@ private fun Nova3DApp() {
                                     exportGlb.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.glb")
                                 }.onFailure { projectIoMessage = "GLB export failed: ${it.message ?: "unknown error"}" }
                             },
-                            onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) })
+                            onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) })
                     }
                     "Projects" -> ProjectsScreen(projects, activeProjectId,
                         onCreate = { name ->
@@ -820,9 +827,17 @@ private fun Nova3DApp() {
                                 openProject(nextProject)
                             }
                         })
-                    "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; projectPrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
+                    "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; projectPrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
                     "Mesh Lab" -> MeshWorkbenchScreen()
-                    "Advanced" -> AdvancedToolsScreen(loadSceneObjects(projectPrefs.getString("objects_json", null)))
+                    "Advanced" -> AdvancedToolsScreen(loadSceneObjects(projectPrefs.getString("objects_json", null)), onPreviewInFilament = { bytes ->
+                        previewScope.launch {
+                            val previewFile = withContext(Dispatchers.IO) {
+                                java.io.File(context.cacheDir, "nova_rig_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
+                            }
+                            rigPreviewUri = Uri.fromFile(previewFile).toString()
+                            selected = "Studio"
+                        }
+                    })
                     else -> DirectorScreen(onGenerate = { prompt -> directorPrompt = prompt; directorRequestId++; selected = "Studio" })
                 }
             }
@@ -1147,7 +1162,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
         val selectedMaterial = remember(engine, materialLoader) {
             materialLoader.createColorInstance(Cyan, metallic = 0f, roughness = 0.35f)
         }
-        val location = modelUri ?: "models/nova_starter.gltf"
+        val location = rigPreviewUri ?: modelUri ?: "models/nova_starter.gltf"
         val cameraNode = rememberCameraNode(engine)
         val cameraManipulator = remember(cameraPresetVersion) {
             CameraGestureDetector.DefaultCameraManipulator(
@@ -1418,7 +1433,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = Cyan, strokeWidth = 2.dp, modifier = Modifier.size(25.dp))
                     Spacer(Modifier.height(9.dp))
-                    Text(if (modelUri == null) "Loading NOVA starter scene…" else "Loading imported model…", color = Color.White, fontSize = 11.sp)
+                    Text(if (rigPreviewUri != null) "Loading baked rig pose…" else if (modelUri == null) "Loading NOVA starter scene…" else "Loading imported model…", color = Color.White, fontSize = 11.sp)
                 }
             }
         }
@@ -1427,6 +1442,16 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 Text("LIVE VIEWPORT • TAP TO SELECT", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 selectedObject?.let {
                     Text("ACTIVE: ${it.name}", color = Color.White, fontSize = 9.sp)
+                }
+            }
+        }
+        if (rigPreviewUri != null) {
+            Surface(Modifier.align(Alignment.TopEnd).padding(10.dp), color = Color(0xDD171D2B), shape = RoundedCornerShape(10.dp)) {
+                Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp), horizontalAlignment = Alignment.End) {
+                    Text("RIG PREVIEW IN FILAMENT", color = Cyan, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { rigPreviewUri = null }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                        Text("Restore source model", color = Color.White, fontSize = 9.sp)
+                    }
                 }
             }
         }
