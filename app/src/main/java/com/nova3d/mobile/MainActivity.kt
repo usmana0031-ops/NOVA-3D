@@ -939,6 +939,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     var selectedImportedNode by remember { mutableStateOf<SceneNode?>(null) }
     var importedAnimationSpeed by remember { mutableFloatStateOf(1f) }
     var importedAnimationLoop by remember { mutableStateOf(true) }
+    var importedNodeRevision by remember { mutableIntStateOf(0) }
     LaunchedEffect(sceneRequestId) {
         if (sceneRequestId > 0) {
             val generated = generateDirectorScene(scenePrompt)
@@ -1768,7 +1769,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     if (importedModelRoot != null && importedModelRoot!!.nodes.isNotEmpty()) {
         Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("IMPORTED MODEL HIERARCHY • ${importedModelRoot!!.nodes.size} NODES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("IMPORTED MODEL HIERARCHY • ${importedModelRoot!!.nodes.size} NODES" + if (importedNodeRevision > 0) " • EDITED" else "", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 importedModelRoot!!.nodes.forEachIndexed { index, node ->
                     val nodeName = node.name?.takeIf { it.isNotBlank() } ?: "Model Node ${index + 1}"
                     Surface(
@@ -1781,7 +1782,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                             Spacer(Modifier.width(7.dp))
                             Text(nodeName, color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
                             Text(if (node.isVisible) "VISIBLE" else "HIDDEN", color = if (node.isVisible) Cyan else Muted, fontSize = 8.sp)
-                            IconButton(onClick = { node.isVisible = !node.isVisible }, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = { node.isVisible = !node.isVisible; importedNodeRevision++ }, modifier = Modifier.size(30.dp)) {
                                 Icon(if (node.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff, null, tint = Cyan, modifier = Modifier.size(15.dp))
                             }
                         }
@@ -1789,11 +1790,11 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 }
                 selectedImportedNode?.let { node ->
                     Text("NODE TRANSFORM • ${node.name ?: "Selected node"}", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    AxisSlider("Node X", node.position.x, -5f, 5f) { value -> val p = node.position; node.position = Position(value, p.y, p.z) }
-                    AxisSlider("Node Y", node.position.y, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, value, p.z) }
-                    AxisSlider("Node Z", node.position.z, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, p.y, value) }
-                    AxisSlider("Node Rotate Y°", node.rotation.y, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, value, r.z) }
-                    AxisSlider("Node Scale", node.scale.x, 0.1f, 4f) { value -> node.scale = Scale(value) }
+                    AxisSlider("Node X", node.position.x, -5f, 5f) { value -> val p = node.position; node.position = Position(value, p.y, p.z); importedNodeRevision++ }
+                    AxisSlider("Node Y", node.position.y, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, value, p.z); importedNodeRevision++ }
+                    AxisSlider("Node Z", node.position.z, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, p.y, value); importedNodeRevision++ }
+                    AxisSlider("Node Rotate Y°", node.rotation.y, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, value, r.z); importedNodeRevision++ }
+                    AxisSlider("Node Scale", node.scale.x, 0.1f, 4f) { value -> node.scale = Scale(value); importedNodeRevision++ }
                 }
                 if (importedModelRoot!!.animationCount > 0) {
                     Divider(color = Color(0xFF30394D))
