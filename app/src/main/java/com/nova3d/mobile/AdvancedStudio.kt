@@ -206,24 +206,27 @@ internal data class NovaBone(val id:String,val name:String,val parentId:String?,
 internal data class NovaInfluence(val boneId:String,val weight:Float)
 internal data class NovaRigPoint(val id:String,val x:Float,val y:Float)
 internal fun evaluateNovaRigPose(bones:List<NovaBone>, keyframes:List<NovaRigKeyframe>, frame:Int):List<NovaRigPoint> {
+    data class World(val x:Float,val y:Float,val angle:Double)
     val byId=bones.associateBy{it.id}
-    val cache=mutableMapOf<String,NovaRigPoint>()
+    val cache=mutableMapOf<String,World>()
     val visiting=mutableSetOf<String>()
-    fun resolve(b:NovaBone):NovaRigPoint {
+    fun resolve(b:NovaBone):World {
         cache[b.id]?.let{return it}
         require(visiting.add(b.id)){"Rig hierarchy contains a cycle."}
-        val angle=Math.toRadians((evaluateNovaRigRotation(b.id,keyframes,frame) ?: b.rotation).toDouble())
         val parent=b.parentId?.let{byId[it]?.let(::resolve)}
-        val px=parent?.x ?: 0f; val py=parent?.y ?: 0f
-        val parentAngle=parent?.let{it.id.let{id->(cache[id]?.let{0.0} ?: 0.0)}} ?: 0.0
-        val parentBone=b.parentId?.let{byId[it]}
-        val pa=parentBone?.let{Math.toRadians((evaluateNovaRigRotation(it.id,keyframes,frame) ?: it.rotation).toDouble())} ?: 0.0
-        val ca=kotlin.math.cos(pa).toFloat();val sa=kotlin.math.sin(pa).toFloat()
+        val pa=parent?.angle ?: 0.0
+        val c=kotlin.math.cos(pa).toFloat();val s=kotlin.math.sin(pa).toFloat()
+        val result=World(
+            (parent?.x ?: 0f)+c*b.x-s*b.y,
+            (parent?.y ?: 0f)+s*b.x+c*b.y,
+            pa+Math.toRadians((evaluateNovaRigRotation(b.id,keyframes,frame) ?: b.rotation).toDouble())
+        )
         visiting.remove(b.id)
-        return NovaRigPoint(b.id,px+ca*b.x-sa*b.y,py+sa*b.x+ca*b.y).also{cache[b.id]=it}
+        cache[b.id]=result
+        return result
     }
     bones.forEach(::resolve)
-    return bones.map{cache.getValue(it.id)}
+    return bones.map{b->cache.getValue(b.id).let{NovaRigPoint(b.id,it.x,it.y)}}
 }
 
 internal data class NovaRigKeyframe(val boneId:String,val frame:Int,val rotation:Float)
