@@ -198,11 +198,11 @@ private fun novaPrimitiveMesh(type: String, segments: Int = 24): NovaObjMesh {
 }
 
 private fun exportNovaPrimitivesToObj(objects: List<ScenePrimitive>): String {
-    val out = StringBuilder("# NOVA 3D mesh export\\n# Visible NOVA primitive objects only\\n")
+    val out = StringBuilder("# NOVA 3D mesh export\n# Visible NOVA primitive objects only\n")
     var vertexOffset = 1
     objects.filter { it.visible }.forEach { obj ->
         val mesh = novaPrimitiveMesh(obj.type)
-        out.append("\\no ").append(obj.name.replace(Regex("[^A-Za-z0-9_-]"), "_")).append('\\n')
+        out.append("\no ").append(obj.name.replace(Regex("[^A-Za-z0-9_-]"), "_")).append('\n')
         mesh.vertices.forEach { (vx, vy, vz) ->
             var px = vx * obj.scale * obj.scaleX
             var py = vy * obj.scale * obj.scaleY
@@ -218,12 +218,12 @@ private fun exportNovaPrimitivesToObj(objects: List<ScenePrimitive>): String {
             px = x2; pz = z2
             val x3 = px * kotlin.math.cos(rz).toFloat() - py * kotlin.math.sin(rz).toFloat()
             val y3 = px * kotlin.math.sin(rz).toFloat() + py * kotlin.math.cos(rz).toFloat()
-            out.append("v ").append(obj.x + x3).append(' ').append(obj.y + y3).append(' ').append(obj.z + pz).append('\\n')
+            out.append("v ").append(obj.x + x3).append(' ').append(obj.y + y3).append(' ').append(obj.z + pz).append('\n')
         }
         mesh.faces.forEach { face ->
             out.append("f")
             face.forEach { index -> out.append(' ').append(vertexOffset + index) }
-            out.append('\\n')
+            out.append('\n')
         }
         vertexOffset += mesh.vertices.size
     }
