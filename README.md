@@ -41,7 +41,7 @@ NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose a
 - Imported binary GLB skin binding writes glTF JOINTS_0, WEIGHTS_0, skin joint nodes and inverse-bind matrices.
 - Bone rotation keyframe timeline with frame scrubbing, pose application, linear interpolation and 30 FPS glTF animation export.
 - Rig binding currently requires one root bone, one embedded GLB binary buffer, FLOAT POSITION accessors and mesh primitives sharing one vertex count. Imported meshes with different vertex counts, sparse attributes or external .gltf buffers are rejected with an explanatory error.
-- The exported GLB contains skin and rotation animation data. The rig editor includes a 2D hierarchical bone-pose preview with parent-child rotation accumulation and 30 FPS Play/Pause/Stop timeline playback. This is a bone preview, not deformation of the imported GLB surface inside the Filament viewport.
+- The exported GLB contains skin and rotation animation data. The rig editor includes a 2D hierarchical bone-pose preview with parent-child rotation accumulation and 30 FPS Play/Pause/Stop timeline playback. A separate “Bake current timeline frame to GLB” action evaluates the selected frame and exports a static posed GLB without changing the source rig or imported model. This is an export workflow; it does not yet drive live deformation in the Filament viewport.
 
 ## Offline rendering
 
