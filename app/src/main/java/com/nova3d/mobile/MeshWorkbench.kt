@@ -23,6 +23,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlin.math.sqrt
 
+/** Ray-casting hit test for a projected polygon. Points on an edge count as a hit. */
+internal fun isPointInsidePolygon(point: Offset, polygon: List<Offset>): Boolean {
+    if (polygon.size < 3) return false
+    var inside = false
+    var previous = polygon.last()
+    for (current in polygon) {
+        val dx = current.x - previous.x
+        val dy = current.y - previous.y
+        val cross = (point.x - previous.x) * dy - (point.y - previous.y) * dx
+        val dot = (point.x - previous.x) * dx + (point.y - previous.y) * dy
+        val lengthSquared = dx * dx + dy * dy
+        if (kotlin.math.abs(cross) <= 0.75f && dot >= 0f && dot <= lengthSquared) return true
+        if ((current.y > point.y) != (previous.y > point.y)) {
+            val crossingX = (previous.x - current.x) * (point.y - current.y) /
+                (previous.y - current.y) + current.x
+            if (point.x < crossingX) inside = !inside
+        }
+        previous = current
+    }
+    return inside
+}
+
 /** Lightweight polygon mesh kernel used by NOVA's offline mesh workbench. */
 data class MeshPoint(val x: Float, val y: Float, val z: Float) {
     operator fun plus(v: MeshPoint) = MeshPoint(x + v.x, y + v.y, z + v.z)
@@ -307,15 +329,18 @@ fun MeshWorkbenchScreen() {
                                     val py = point.y * cp - pz * sp
                                     return Offset(size.width / 2f + px * scale, size.height / 2f - py * scale)
                                 }
-                                val hit = mesh.faces.indices.minByOrNull { index ->
-                                    val face = mesh.faces[index]
-                                    if (face.vertices.any { it !in mesh.vertices.indices }) Float.MAX_VALUE
-                                    else {
-                                        val center = face.vertices.map { project(mesh.vertices[it]) }
-                                            .reduce { a, b -> Offset(a.x + b.x, a.y + b.y) } * (1f / face.vertices.size)
-                                        val dx = center.x - tap.x; val dy = center.y - tap.y
-                                        dx * dx + dy * dy
-                                    }
+                                // Match the visible polygon under the finger, not merely its nearest centre.
+                                val drawOrder = mesh.faces.indices.sortedByDescending { index ->
+                                    mesh.faces[index].vertices.filter { it in mesh.vertices.indices }
+                                        .map { id ->
+                                            val p = mesh.vertices[id]
+                                            p.x * sin(viewYaw) + p.z * cos(viewYaw)
+                                        }.average()
+                                }
+                                val hit = drawOrder.asReversed().firstOrNull { index ->
+                                    val ids = mesh.faces[index].vertices
+                                    ids.size >= 3 && ids.all { it in mesh.vertices.indices } &&
+                                        isPointInsidePolygon(tap, ids.map { project(mesh.vertices[it]) })
                                 }
                                 if (hit != null) selectedFace = hit
                             }
