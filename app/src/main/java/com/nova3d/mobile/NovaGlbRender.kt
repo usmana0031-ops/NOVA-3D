@@ -259,7 +259,9 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
                 val p=transformPoint(jointMatrices[joint],positions[vertex])
                 x+=p.first*weight;y+=p.second*weight;z+=p.third*weight;total+=weight
             }
-            if(total<=1e-8f) transformPoint(nodeWorld(meshNodeIndex),positions[vertex]) else Triple(x/total,y/total,z/total)
+            val meshWorld=nodeWorld(meshNodeIndex)
+            if(total<=1e-8f) transformPoint(meshWorld,positions[vertex])
+            else transformPoint(meshWorld,Triple(x/total,y/total,z/total))
         }
     }
 
