@@ -28,6 +28,20 @@ class EditableMeshTest {
         assertEquals(45f, halfway.rotation, 0.0001f)
         assertEquals(1.5f, halfway.scale, 0.0001f)
     }
+    @Test fun keyframeRotationUsesShortestAngularPathAcrossWraparound() {
+        val animatedObject = ScenePrimitive(id="anim", name="Animated", type="cube")
+        val first = NovaKeyframe("anim", 0, 0f, 0f, 0f, 0f, 350f, 0f, 1f, 1f, 1f, 1f)
+        val last = NovaKeyframe("anim", 30, 0f, 0f, 0f, 0f, 10f, 0f, 1f, 1f, 1f, 1f)
+        val halfway = interpolateKeyframes(animatedObject, listOf(first, last), 15)
+        assertEquals(0f, halfway.rotation, 0.0001f)
+    }
+    @Test fun keyframeRotationChoosesNegativeShortestPathWhenNeeded() {
+        val animatedObject = ScenePrimitive(id="anim", name="Animated", type="cube")
+        val first = NovaKeyframe("anim", 0, 0f, 0f, 0f, 0f, 10f, 0f, 1f, 1f, 1f, 1f)
+        val last = NovaKeyframe("anim", 30, 0f, 0f, 0f, 0f, 350f, 0f, 1f, 1f, 1f, 1f)
+        val halfway = interpolateKeyframes(animatedObject, listOf(first, last), 15)
+        assertEquals(0f, halfway.rotation, 0.0001f)
+    }
     @Test fun keyframeEasingChangesInterpolationCurve() {
         val animatedObject = ScenePrimitive(id="anim", name="Animated", type="cube")
         val first = NovaKeyframe("anim", 0, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 1f, 1f)
