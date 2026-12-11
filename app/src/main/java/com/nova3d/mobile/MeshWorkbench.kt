@@ -116,6 +116,19 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
         val nextFaces = faces.toMutableList().also { it.removeAt(faceIndex); it.addAll(faceIndex, triangles) }
         return copy(vertices = vertices + center, faces = nextFaces)
     }
+    fun flipNormals(): EditableMesh = copy(faces = faces.map { face -> MeshPolygon(face.vertices.reversed()) })
+    fun triangulateFace(faceIndex: Int): EditableMesh {
+        val face = faces.getOrNull(faceIndex) ?: return this
+        if (face.vertices.size <= 3 || face.vertices.any { it !in vertices.indices }) return this
+        val triangles = (1 until face.vertices.lastIndex).map { corner ->
+            MeshPolygon(listOf(face.vertices[0], face.vertices[corner], face.vertices[corner + 1]))
+        }
+        val nextFaces = faces.toMutableList().also {
+            it.removeAt(faceIndex)
+            it.addAll(faceIndex, triangles)
+        }
+        return copy(faces = nextFaces)
+    }
     fun smooth(iterations: Int = 1, strength: Float = 0.25f): EditableMesh {
         var current = this
         repeat(iterations.coerceIn(1,8)) {
@@ -209,10 +222,12 @@ fun MeshWorkbenchScreen() {
             Slider(value=inset,onValueChange={inset=it},valueRange=.02f..0.48f)
             Button(onClick={apply(mesh.insetFace(selectedFace,inset),"Inset")},modifier=Modifier.fillMaxWidth()) { Text("Inset selected face") }
             OutlinedButton(onClick={apply(mesh.subdivideFace(selectedFace),"Subdivide")},modifier=Modifier.fillMaxWidth()) { Text("Subdivide selected face") }
+            OutlinedButton(onClick={apply(mesh.triangulateFace(selectedFace),"Triangulate")},modifier=Modifier.fillMaxWidth()) { Text("Triangulate selected face") }
         } }
         Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("MESH REFINEMENT", style=MaterialTheme.typography.titleMedium)
             Button(onClick={apply(mesh.smooth(1,.2f),"Smooth")},modifier=Modifier.fillMaxWidth()) { Text("Smooth vertices") }
+            OutlinedButton(onClick={apply(mesh.flipNormals(),"Flip normals")},modifier=Modifier.fillMaxWidth()) { Text("Flip all face normals") }
             OutlinedButton(onClick={if(undo.isNotEmpty()){mesh=undo.last();undo=undo.dropLast(1);selectedFace=selectedFace.coerceAtMost(mesh.faces.lastIndex);message="Undo restored previous mesh."}},enabled=undo.isNotEmpty(),modifier=Modifier.fillMaxWidth()) { Text("Undo mesh operation") }
             OutlinedButton(onClick={mesh=EditableMesh.cube();selectedFace=1;undo=emptyList();message="Reset to clean cube mesh."},modifier=Modifier.fillMaxWidth()) { Text("Reset mesh") }
         } }
