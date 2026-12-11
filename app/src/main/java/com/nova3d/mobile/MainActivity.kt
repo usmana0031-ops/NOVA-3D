@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -73,19 +75,38 @@ private fun Nova3DApp() {
         projectPrefs.edit().putString("projects_json", saveProjects(next)).apply()
     }
     fun openProject(project: NovaProject) {
+        // Clear the previous project's scene before applying this project's snapshot.
+        projectPrefs.edit()
+            .putFloat("x", 0f).putFloat("y", 0f).putFloat("z", 0f)
+            .putFloat("rx", 0f).putFloat("ry", 0f).putFloat("rz", 0f)
+            .putFloat("scale", 1f)
+            .remove("model_uri")
+            .putString("objects_json", "[]")
+            .apply()
+        modelUri = null
+
         val snapshot = runCatching { JSONObject(project.snapshot) }.getOrNull()
         if (snapshot != null) {
             val uri = snapshot.optString("model_uri").takeIf { it.isNotBlank() }
-            projectPrefs.edit().putFloat("x", snapshot.optDouble("x",0.0).toFloat())
-                .putFloat("y", snapshot.optDouble("y",0.0).toFloat()).putFloat("z", snapshot.optDouble("z",0.0).toFloat())
-                .putFloat("rx", snapshot.optDouble("rx",0.0).toFloat()).putFloat("ry", snapshot.optDouble("ry",0.0).toFloat())
-                .putFloat("rz", snapshot.optDouble("rz",0.0).toFloat()).putFloat("scale", snapshot.optDouble("scale",1.0).toFloat())
-                .putString("model_uri", uri).putString("objects_json", snapshot.optString("objects_json","[]")).apply()
+            projectPrefs.edit()
+                .putFloat("x", snapshot.optDouble("x", 0.0).toFloat())
+                .putFloat("y", snapshot.optDouble("y", 0.0).toFloat())
+                .putFloat("z", snapshot.optDouble("z", 0.0).toFloat())
+                .putFloat("rx", snapshot.optDouble("rx", 0.0).toFloat())
+                .putFloat("ry", snapshot.optDouble("ry", 0.0).toFloat())
+                .putFloat("rz", snapshot.optDouble("rz", 0.0).toFloat())
+                .putFloat("scale", snapshot.optDouble("scale", 1.0).toFloat())
+                .putString("model_uri", uri)
+                .putString("objects_json", snapshot.optString("objects_json", "[]"))
+                .apply()
             modelUri = uri
         }
         activeProjectId = project.id
         activeProjectName = project.name
-        projectPrefs.edit().putString("active_project_id",project.id).putString("active_project_name",project.name).apply()
+        projectPrefs.edit()
+            .putString("active_project_id", project.id)
+            .putString("active_project_name", project.name)
+            .apply()
         selected = "Studio"
     }
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -136,6 +157,7 @@ private fun Nova3DApp() {
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(listOf(Color(0xFF11182A), Ink))
                 ).padding(padding).padding(horizontal = 18.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
@@ -164,9 +186,22 @@ private fun Nova3DApp() {
                             onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) })
                     }
                     "Projects" -> ProjectsScreen(projects, activeProjectId,
-                        onCreate = { name -> val p = NovaProject(java.util.UUID.randomUUID().toString(), name); persistProjects(projects + p); openProject(p) },
+                        onCreate = { name ->
+                            val p = NovaProject(java.util.UUID.randomUUID().toString(), name)
+                            persistProjects(projects + p)
+                            openProject(p)
+                        },
                         onOpen = { openProject(it) },
-                        onDelete = { id -> persistProjects(projects.filterNot { it.id == id }) })
+                        onDelete = { id ->
+                            val remaining = projects.filterNot { it.id == id }
+                            persistProjects(remaining)
+                            if (id == activeProjectId) {
+                                val nextProject = remaining.firstOrNull()
+                                    ?: NovaProject("default", "Untitled Scene")
+                                if (remaining.isEmpty()) persistProjects(listOf(nextProject))
+                                openProject(nextProject)
+                            }
+                        })
                     "Assets" -> SimpleScreen("Asset library", "Import a GLB or glTF model from your device using the Studio button.")
                     else -> SimpleScreen("AI Director", "Scene planning and AI provider integration are not connected yet. Free-first and offline-safe design is planned.")
                 }
