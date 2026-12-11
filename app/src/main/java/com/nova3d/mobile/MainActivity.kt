@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import io.github.sceneview.node.ModelNode as SceneModelNode
+import io.github.sceneview.node.Node as SceneNode
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -933,6 +935,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     }
     var selectedObjectId by remember { mutableStateOf<String?>(null) }
     var selectedObjectIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var importedModelRoot by remember { mutableStateOf<SceneModelNode?>(null) }
+    var selectedImportedNode by remember { mutableStateOf<SceneNode?>(null) }
     LaunchedEffect(sceneRequestId) {
         if (sceneRequestId > 0) {
             val generated = generateDirectorScene(scenePrompt)
@@ -1100,10 +1104,16 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                         val tappedId = node?.name
                         val match = objects.firstOrNull { it.id == tappedId }
                         if (match != null) {
+                            selectedImportedNode = null
                             selectObjectGroup(match.id)
-                        } else if (node == null) {
+                        } else if (node != null) {
                             selectedObjectIds = emptySet()
                             selectedObjectId = null
+                            selectedImportedNode = importedModelRoot?.nodes?.firstOrNull { it.entity == node.entity }
+                        } else {
+                            selectedObjectIds = emptySet()
+                            selectedObjectId = null
+                            selectedImportedNode = null
                         }
                     },
                     onMoveBegin = { _, _, node ->
@@ -1235,14 +1245,23 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                         apply = { color(0.68f, 0.48f, 1f); falloff(7f) }
                     )
                 }
-                instance?.let {
+                instance?.let { modelInstance ->
+                    val rootHolder = remember(modelInstance) { arrayOfNulls<SceneModelNode>(1) }
                     ModelNode(
-                        modelInstance = it,
+                        modelInstance = modelInstance,
                         position = nodePosition,
                         rotation = nodeRotation,
                         scale = nodeScale,
-                        isEditable = true
+                        isEditable = true,
+                        apply = { rootHolder[0] = this }
                     )
+                    SideEffect {
+                        val root = rootHolder[0]
+                        if (importedModelRoot !== root) {
+                            importedModelRoot = root
+                            selectedImportedNode = null
+                        }
+                    }
                 }
                 if (selectedObject != null && tool == "Rotate") {
                     val ringRadius = 0.78f
@@ -1743,6 +1762,40 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
         Text("Export Project File (.nova3d.json)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
     Spacer(Modifier.height(10.dp))
+    if (importedModelRoot != null && importedModelRoot!!.nodes.isNotEmpty()) {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("IMPORTED MODEL HIERARCHY • ${importedModelRoot!!.nodes.size} NODES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                importedModelRoot!!.nodes.forEachIndexed { index, node ->
+                    val nodeName = node.name?.takeIf { it.isNotBlank() } ?: "Model Node ${index + 1}"
+                    Surface(
+                        onClick = { selectedObjectIds = emptySet(); selectedObjectId = null; selectedImportedNode = node },
+                        color = if (selectedImportedNode?.entity == node.entity) Violet.copy(alpha = .24f) else Color.Transparent,
+                        shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(Modifier.padding(horizontal = 7.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.AccountTree, null, tint = if (selectedImportedNode?.entity == node.entity) Cyan else Muted, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(7.dp))
+                            Text(nodeName, color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                            Text(if (node.isVisible) "VISIBLE" else "HIDDEN", color = if (node.isVisible) Cyan else Muted, fontSize = 8.sp)
+                            IconButton(onClick = { node.isVisible = !node.isVisible }, modifier = Modifier.size(30.dp)) {
+                                Icon(if (node.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff, null, tint = Cyan, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                    }
+                }
+                selectedImportedNode?.let { node ->
+                    Text("NODE TRANSFORM • ${node.name ?: "Selected node"}", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    AxisSlider("Node X", node.position.x, -5f, 5f) { value -> val p = node.position; node.position = Position(value, p.y, p.z) }
+                    AxisSlider("Node Y", node.position.y, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, value, p.z) }
+                    AxisSlider("Node Z", node.position.z, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, p.y, value) }
+                    AxisSlider("Node Rotate Y°", node.rotation.y, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, value, r.z) }
+                    AxisSlider("Node Scale", node.scale.x, 0.1f, 4f) { value -> node.scale = Scale(value) }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
     Text("SCENE HIERARCHY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
     Spacer(Modifier.height(6.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
