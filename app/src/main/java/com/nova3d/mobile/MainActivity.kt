@@ -1858,8 +1858,26 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     AxisSlider("Node X", node.position.x, -5f, 5f) { value -> val p = node.position; node.position = Position(value, p.y, p.z); importedNodeRevision++; persistImportedNodeEdits() }
                     AxisSlider("Node Y", node.position.y, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, value, p.z); importedNodeRevision++; persistImportedNodeEdits() }
                     AxisSlider("Node Z", node.position.z, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, p.y, value); importedNodeRevision++; persistImportedNodeEdits() }
-                    AxisSlider("Node Rotate Y°", node.rotation.y, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, value, r.z); importedNodeRevision++; persistImportedNodeEdits() }
-                    AxisSlider("Node Scale", node.scale.x, 0.1f, 4f) { value -> node.scale = Scale(value); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Rotate X°", node.rotation.x, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(value, r.y, r.z); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Rotate Y°", node.rotation.y, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, value, r.z); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Rotate Z°", node.rotation.z, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, r.y, value); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Scale X", node.scale.x, 0.1f, 4f) { value -> val s = node.scale; node.scale = Scale(value, s.y, s.z); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Scale Y", node.scale.y, 0.1f, 4f) { value -> val s = node.scale; node.scale = Scale(s.x, value, s.z); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Scale Z", node.scale.z, 0.1f, 4f) { value -> val s = node.scale; node.scale = Scale(s.x, s.y, value); importedNodeRevision++; persistImportedNodeEdits() }
+                    OutlinedButton(
+                        onClick = {
+                            node.position = Position(0f, 0f, 0f)
+                            node.rotation = Rotation(0f, 0f, 0f)
+                            node.scale = Scale(1f, 1f, 1f)
+                            importedNodeRevision++
+                            persistImportedNodeEdits()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.RestartAlt, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Reset selected node transform", fontSize = 10.sp)
+                    }
                 }
                 if (importedModelRoot!!.materialVariantNames.isNotEmpty()) {
                     Divider(color = Color(0xFF30394D))
