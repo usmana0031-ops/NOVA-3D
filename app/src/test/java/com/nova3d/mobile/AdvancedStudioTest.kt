@@ -316,4 +316,16 @@ class AdvancedStudioTest {
         assertTrue(runCatching { attachNovaRigToGlb(fixtureGlb("duplicate-keys"),rig,keys) }.isFailure)
     }
 
+    @Test fun rigAnimationInterpolatesBoneRotationBetweenFrames() {
+        val keys=listOf(NovaRigKeyframe("arm_l",0,0f),NovaRigKeyframe("arm_l",30,90f))
+        assertEquals(45f,evaluateNovaRigRotation("arm_l",keys,15)!!,0.0001f)
+        assertEquals(0f,evaluateNovaRigRotation("arm_l",keys,-5)!!,0.0001f)
+        assertEquals(90f,evaluateNovaRigRotation("arm_l",keys,40)!!,0.0001f)
+    }
+
+    @Test fun rigAnimationUsesShortestAngularPath() {
+        val keys=listOf(NovaRigKeyframe("head",0,170f),NovaRigKeyframe("head",10,-170f))
+        assertEquals(180f,evaluateNovaRigRotation("head",keys,5)!!,0.0001f)
+    }
+
 }
