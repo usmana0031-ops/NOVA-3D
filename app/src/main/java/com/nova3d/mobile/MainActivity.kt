@@ -777,6 +777,17 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     Spacer(Modifier.height(10.dp))
     Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
+            Text("SCENE LIGHTING", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (lightEnabled) "Warm point light enabled" else "Default studio lighting", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                Switch(checked = lightEnabled, onCheckedChange = { lightEnabled = it })
+            }
+            if (lightEnabled) AxisSlider("Power", lightPower, 1000f, 50000f) { lightPower = it }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("$tool TRANSFORM", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 TextButton(onClick = {
@@ -786,14 +797,6 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             }
             if (selectedObject != null) {
                 Text("Editing ${selectedObjectIds.size} selected object(s) • ${selectedObject.name} is the reference", color = Color.White, fontSize = 11.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("SCENE LIGHT", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (lightEnabled) "Warm point light ON" else "Default studio lighting", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = lightEnabled, onCheckedChange = { lightEnabled = it })
-                }
-                if (lightEnabled) AxisSlider("Power", lightPower, 1000f, 50000f) { lightPower = it }
-                Spacer(Modifier.height(7.dp))
                 Text("MATERIAL COLOR", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     NovaMaterialPalette.forEach { hex ->
@@ -853,12 +856,15 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     .putFloat("x", x).putFloat("y", y).putFloat("z", z)
                     .putFloat("rx", rx).putFloat("ry", ry).putFloat("rz", rz)
                     .putFloat("scale", uniformScale)
+                    .putBoolean("light_enabled", lightEnabled)
+                    .putFloat("light_power", lightPower)
                     .putString("model_uri", modelUri)
                     .putString("objects_json", saveSceneObjects(objects))
                     .apply()
                 val snapshot = JSONObject().apply {
                     put("x",x); put("y",y); put("z",z); put("rx",rx); put("ry",ry); put("rz",rz)
-                    put("scale",uniformScale); put("model_uri",modelUri ?: ""); put("objects_json",saveSceneObjects(objects))
+                    put("scale",uniformScale); put("light_enabled",lightEnabled); put("light_power",lightPower)
+                    put("model_uri",modelUri ?: ""); put("objects_json",saveSceneObjects(objects))
                 }.toString()
                 onSaveProject(snapshot)
                 projectSaved = true
