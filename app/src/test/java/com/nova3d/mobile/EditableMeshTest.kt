@@ -17,6 +17,18 @@ class EditableMeshTest {
         assertTrue("Every edge in a closed cube-derived mesh must be used twice: $edgeUse",
             edgeUse.values.all { it == 2 })
     }
+    @Test fun polygonHitTestSelectsOnlyPointsInsideFace() {
+        val square = listOf(
+            androidx.compose.ui.geometry.Offset(10f, 10f),
+            androidx.compose.ui.geometry.Offset(90f, 10f),
+            androidx.compose.ui.geometry.Offset(90f, 90f),
+            androidx.compose.ui.geometry.Offset(10f, 90f)
+        )
+        assertTrue(isPointInsidePolygon(androidx.compose.ui.geometry.Offset(50f, 50f), square))
+        assertTrue(isPointInsidePolygon(androidx.compose.ui.geometry.Offset(10f, 45f), square))
+        assertFalse(isPointInsidePolygon(androidx.compose.ui.geometry.Offset(5f, 50f), square))
+        assertFalse(isPointInsidePolygon(androidx.compose.ui.geometry.Offset(120f, 120f), square))
+    }
     @Test fun cubeStartsValid() {
         val mesh=EditableMesh.cube()
         assertTrue(mesh.validate().isEmpty())
