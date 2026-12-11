@@ -1,32 +1,32 @@
 package com.nova3d.mobile
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NovaOfflineRenderEffectsTest {
-    @Test fun depthFogChangesDistantGeometryPixels() {
-        val scene = listOf(ScenePrimitive("sphere", "Distant Sphere", "sphere", z = 2.0f, scale = 1.4f))
-        val clear = renderNovaStill(scene, NovaRenderSettings(128, 128, ambient = 0.35f, shadowsEnabled = false))
-        val foggy = renderNovaStill(scene, NovaRenderSettings(128, 128, ambient = 0.35f, fogDensity = 0.3f, shadowsEnabled = false))
-        var changed = 0
-        for (y in 0 until 128) for (x in 0 until 128) {
-            if (clear.getPixel(x, y) != foggy.getPixel(x, y)) changed++
-        }
-        assertTrue("Depth fog should alter distant object pixels.", changed > 20)
-        clear.recycle()
-        foggy.recycle()
+    @Test fun depthFogIsDisabledForNearObjectsAndIncreasesWithDistance() {
+        assertEquals(0f, novaDepthFogAmount(0.3f, 4f), 0.0001f)
+        assertEquals(0f, novaDepthFogAmount(0f, 12f), 0.0001f)
+        val near = novaDepthFogAmount(0.2f, 6f)
+        val far = novaDepthFogAmount(0.2f, 10f)
+        assertTrue(near > 0f)
+        assertTrue(far > near)
     }
 
-    @Test fun projectedContactShadowAddsPixelsOutsideTheObject() {
-        val scene = listOf(ScenePrimitive("cube", "Cube", "cube", y = 0.15f, z = 0.0f, scale = 1.1f))
-        val noShadow = renderNovaStill(scene, NovaRenderSettings(128, 128, shadowsEnabled = false))
-        val withShadow = renderNovaStill(scene, NovaRenderSettings(128, 128, shadowsEnabled = true))
-        var changed = 0
-        for (y in 0 until 128) for (x in 0 until 128) {
-            if (noShadow.getPixel(x, y) != withShadow.getPixel(x, y)) changed++
-        }
-        assertTrue("Projected contact shadow should change the rendered image.", changed > 5)
-        noShadow.recycle()
-        withShadow.recycle()
+    @Test fun projectedShadowMovesAwayFromDirectionalLightAndStaysOnGroundPlane() {
+        val objectPrimitive = ScenePrimitive("cube", "Cube", "cube", x = 0f, y = 1f, z = 0f, scale = 1f)
+        val footprint = novaProjectedShadowFootprint(objectPrimitive, lx = -0.4f, ly = 0.8f, lz = 0.5f)
+        assertTrue("Shadow should move away from the light on the X axis.", footprint.center.first > objectPrimitive.x)
+        assertTrue("Shadow should move away from the light on the Z axis.", footprint.center.third < objectPrimitive.z)
+        assertEquals(17, footprint.ring.size)
+        assertTrue(footprint.ring.all { it.second == -0.62f })
+        assertEquals(footprint.ring.first(), footprint.ring.last())
+    }
+
+    @Test fun projectedShadowRejectsInvalidLightAndSegmentInputs() {
+        val objectPrimitive = ScenePrimitive("cube", "Cube", "cube")
+        assertTrue(runCatching { novaProjectedShadowFootprint(objectPrimitive, 0f, 0f, 1f) }.isFailure)
+        assertTrue(runCatching { novaProjectedShadowFootprint(objectPrimitive, 0f, 1f, 0f, segments = 4) }.isFailure)
     }
 }
