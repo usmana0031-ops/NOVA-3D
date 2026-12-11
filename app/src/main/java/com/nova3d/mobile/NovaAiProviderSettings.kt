@@ -188,7 +188,7 @@ internal suspend fun testNovaAiProviderConnection(context: Context): String = wi
 }
 
 @Composable
-internal fun NovaAiProviderSettingsScreen() {
+internal fun NovaAiProviderSettingsScreen(onGenerateScene: (String) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val saved = remember { NovaAiProviderVault.load(context) }
@@ -198,7 +198,7 @@ internal fun NovaAiProviderSettingsScreen() {
     var hasSavedKey by remember { mutableStateOf(saved != null) }
     var status by remember { mutableStateOf(if (saved != null) "Encrypted provider settings found. Enter the API key again only if you want to replace it." else "No remote provider configured. Offline scene generation remains available.") }
     var busy by remember { mutableStateOf(false) }
-    var prompt by remember { mutableStateOf("Create a concise cinematic 3D scene brief for a futuristic city at night. Include environment, lighting, camera and editable props.") }
+    var prompt by remember { mutableStateOf("Return one concise 3D scene-generation prompt under 200 characters, with a clear subject, environment and mood. No explanation. Create a futuristic city at night.") }
     var generatedText by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -273,7 +273,13 @@ internal fun NovaAiProviderSettingsScreen() {
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(if (busy) "Working…" else "Generate scene brief") }
-                if (generatedText.isNotBlank()) Text(generatedText, style = MaterialTheme.typography.bodyMedium)
+                if (generatedText.isNotBlank()) {
+                    Text(generatedText, style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(
+                        onClick = { onGenerateScene(generatedText.take(240)) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Use brief • Generate offline 3D scene") }
+                }
             }
         }
         Text("This connector currently supports OpenAI-compatible text generation only. It does not claim image-to-3D, text-to-3D mesh generation, rigging or video generation unless a separate compatible provider is implemented.", style = MaterialTheme.typography.bodySmall)
