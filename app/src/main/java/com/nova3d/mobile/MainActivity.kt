@@ -1013,6 +1013,11 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     LaunchedEffect(importedModelRoot, importedNodeEditsJson) {
         restoreImportedModelNodeEdits(importedModelRoot, importedNodeEditsJson)
     }
+    LaunchedEffect(importedModelRoot, rigPreviewUri) {
+        if (rigPreviewUri != null) {
+            importedModelRoot?.takeIf { it.animationCount > 0 }?.playAnimation(0, speed = 1f, loop = true)
+        }
+    }
     LaunchedEffect(modelUri, projectName) {
         importedNodeEditsJson = prefs.getString("imported_node_edits", "[]") ?: "[]"
     }
