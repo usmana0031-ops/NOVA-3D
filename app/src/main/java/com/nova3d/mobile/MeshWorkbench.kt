@@ -117,6 +117,42 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
         return copy(vertices = vertices + center, faces = nextFaces)
     }
     fun flipNormals(): EditableMesh = copy(faces = faces.map { face -> MeshPolygon(face.vertices.reversed()) })
+    fun mirror(axis: String): EditableMesh {
+        require(axis in setOf("x", "y", "z")) { "Mirror axis must be x, y or z." }
+        val mirrored = vertices.map { point ->
+            when (axis) {
+                "x" -> point.copy(x = -point.x)
+                "y" -> point.copy(y = -point.y)
+                else -> point.copy(z = -point.z)
+            }
+        }
+        return copy(vertices = mirrored, faces = faces.map { MeshPolygon(it.vertices.reversed()) })
+    }
+    fun mergeByDistance(epsilon: Float = 0.0001f): EditableMesh {
+        require(epsilon.isFinite() && epsilon > 0f) { "Merge tolerance must be a positive finite number." }
+        val kept = mutableListOf<MeshPoint>()
+        val remap = IntArray(vertices.size)
+        vertices.forEachIndexed { index, point ->
+            val match = kept.indexOfFirst { existing ->
+                val dx = point.x - existing.x
+                val dy = point.y - existing.y
+                val dz = point.z - existing.z
+                dx * dx + dy * dy + dz * dz <= epsilon * epsilon
+            }
+            if (match >= 0) remap[index] = match else {
+                remap[index] = kept.size
+                kept += point
+            }
+        }
+        val cleanedFaces = faces.mapNotNull { face ->
+            val mapped = face.vertices.map { id ->
+                require(id in remap.indices) { "Face references an invalid vertex." }
+                remap[id]
+            }.distinct()
+            if (mapped.size < 3) null else MeshPolygon(mapped)
+        }
+        return copy(vertices = kept, faces = cleanedFaces)
+    }
     fun triangulateFace(faceIndex: Int): EditableMesh {
         val face = faces.getOrNull(faceIndex) ?: return this
         if (face.vertices.size <= 3 || face.vertices.any { it !in vertices.indices }) return this
@@ -199,6 +235,7 @@ fun MeshWorkbenchScreen() {
     var selectedFace by remember { mutableIntStateOf(1) }
     var distance by remember { mutableFloatStateOf(0.25f) }
     var inset by remember { mutableFloatStateOf(0.18f) }
+    var mirrorAxis by remember { mutableStateOf("x") }
     var message by remember { mutableStateOf("Cube mesh loaded • select a face and apply an operation.") }
     val context = LocalContext.current
     var pendingObj by remember { mutableStateOf("") }
@@ -270,6 +307,18 @@ fun MeshWorkbenchScreen() {
             OutlinedButton(onClick={apply(mesh.triangulateFace(selectedFace),"Triangulate")},modifier=Modifier.fillMaxWidth()) { Text("Triangulate selected face") }
         } }
         Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("MESH TRANSFORMS", style=MaterialTheme.typography.titleMedium)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("x", "y", "z").forEachIndexed { index, axis ->
+                    SegmentedButton(
+                        selected = mirrorAxis == axis,
+                        onClick = { mirrorAxis = axis },
+                        shape = SegmentedButtonDefaults.itemShape(index, 3)
+                    ) { Text(axis.uppercase()) }
+                }
+            }
+            OutlinedButton(onClick = { apply(mesh.mirror(mirrorAxis), "Mirror ${mirrorAxis.uppercase()}") }, modifier = Modifier.fillMaxWidth()) { Text("Mirror mesh across axis") }
+            OutlinedButton(onClick = { runCatching { mesh.mergeByDistance() }.onSuccess { apply(it, "Merge by distance") }.onFailure { message = "Merge failed: ${it.message}" } }, modifier = Modifier.fillMaxWidth()) { Text("Merge duplicate vertices") }
             Text("MESH REFINEMENT", style=MaterialTheme.typography.titleMedium)
             Button(onClick={apply(mesh.smooth(1,.2f),"Smooth")},modifier=Modifier.fillMaxWidth()) { Text("Smooth vertices") }
             OutlinedButton(onClick={apply(mesh.flipNormals(),"Flip normals")},modifier=Modifier.fillMaxWidth()) { Text("Flip all face normals") }
