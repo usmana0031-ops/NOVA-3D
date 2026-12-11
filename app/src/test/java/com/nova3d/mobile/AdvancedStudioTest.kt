@@ -328,4 +328,18 @@ class AdvancedStudioTest {
         assertEquals(180f,evaluateNovaRigRotation("head",keys,5)!!,0.0001f)
     }
 
+    @Test fun fullSceneMergeRetainsImportedNodeEditsAndAddsNovaGeometry() {
+        val editedBase=applyImportedNodeEditsToGlb(
+            fixtureGlb("source-root"),
+            """[{"index":0,"name":"source-root","px":2.0,"py":3.0,"pz":4.0,"rx":0.0,"ry":0.0,"rz":45.0,"sx":1.0,"sy":1.0,"sz":1.0}]"""
+        )
+        val merged=mergeGlbScenes(editedBase,fixtureGlb("nova-added"))
+        val json=mergedJson(merged)
+        assertEquals(2,json.getJSONArray("nodes").length())
+        assertEquals(2.0,json.getJSONArray("nodes").getJSONObject(0).getJSONArray("translation").getDouble(0),0.0001)
+        assertEquals(3.0,json.getJSONArray("nodes").getJSONObject(0).getJSONArray("translation").getDouble(1),0.0001)
+        assertEquals(1,json.getJSONArray("nodes").getJSONObject(1).getInt("mesh"))
+        assertEquals(2,json.getJSONArray("scenes").getJSONObject(0).getJSONArray("nodes").length())
+    }
+
 }
