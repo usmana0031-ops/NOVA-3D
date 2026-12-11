@@ -346,7 +346,7 @@ internal fun solveNovaTwoBoneIk(targetX:Float,targetY:Float,upperLength:Float,lo
 }
 
 @Composable
-fun AdvancedRiggingScreen() {
+fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
     var rig by remember { mutableStateOf(NovaRigDocument.humanoid()) }
     var selected by remember { mutableStateOf("spine") }
     var selectedVertex by remember { mutableIntStateOf(0) }
@@ -373,7 +373,7 @@ fun AdvancedRiggingScreen() {
         if(uri!=null) runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(pending.toByteArray())}?:error("Cannot open rig destination.")}.onSuccess{status="Rig JSON exported."}.onFailure{status="Rig export failed: ${it.message}"}
     }
     val openRig=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
-        if(uri!=null) runCatching{context.contentResolver.openInputStream(uri)?.use{parseNovaRigProject(String(it.readBytes(),Charsets.UTF_8))}?:error("Cannot read rig project.")}.onSuccess{bundle->rig=bundle.rig;rigKeyframes=bundle.keyframes;rigFrame=0;pendingPoseGlb=null;pendingPoseFrame=-1;playing=false;selected=bundle.rig.bones.first().id;status="Rig project imported • ${bundle.rig.bones.size} bones • ${bundle.keyframes.size} animation keys."}.onFailure{status="Rig project import failed: ${it.message}"}
+        if(uri!=null) runCatching{context.contentResolver.openInputStream(uri)?.use{parseNovaRigProject(String(it.readBytes(),Charsets.UTF_8))}?:error("Cannot read rig project.")}.onSuccess{bundle->rig=bundle.rig;rigKeyframes=bundle.keyframes;rigFrame=0;pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1;playing=false;selected=bundle.rig.bones.first().id;status="Rig project imported • ${bundle.rig.bones.size} bones • ${bundle.keyframes.size} animation keys."}.onFailure{status="Rig project import failed: ${it.message}"}
     }
     val openRigGlb=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
         if(uri!=null) runCatching {
@@ -383,7 +383,7 @@ fun AdvancedRiggingScreen() {
             bytes to (0 until count).associateWith{listOf(NovaInfluence(rootId,1f))}
         }.onSuccess { (bytes,weights) ->
             importedRigGlb=bytes
-            pendingPoseGlb=null;pendingPoseFrame=-1
+            pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1
             rig=rig.copy(weights=weights)
             selectedVertex=0
             status="Imported GLB loaded • ${weights.size} vertices initialized to root bone weights."
@@ -443,6 +443,8 @@ fun AdvancedRiggingScreen() {
                 modifier=Modifier.fillMaxWidth()
             ) { Text("Bake current timeline frame to GLB") }
             OutlinedButton(onClick={pendingPoseGlb?.let{savePoseGlb.launch("nova_rig_pose_frame_$pendingPoseFrame.glb")} ?: run{status="Bake a timeline frame before exporting."}},enabled=pendingPoseGlb!=null && pendingPoseFrame==rigFrame,modifier=Modifier.fillMaxWidth()) { Text("Export posed GLB frame") }
+            OutlinedButton(onClick={pendingRigGlb?.let(onPreviewInFilament) ?: run{status="Bind rig + animation before previewing it in Filament."}},enabled=pendingRigGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Preview rig animation in Filament") }
+            OutlinedButton(onClick={pendingPoseGlb?.takeIf{pendingPoseFrame==rigFrame}?.let(onPreviewInFilament) ?: run{status="Bake the current timeline frame before previewing it."}},enabled=pendingPoseGlb!=null && pendingPoseFrame==rigFrame,modifier=Modifier.fillMaxWidth()) { Text("Preview baked frame in Filament") }
             Text("Supported: embedded GLB, FLOAT POSITION accessors and mesh primitives sharing one vertex count.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
         } }
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -457,11 +459,11 @@ fun AdvancedRiggingScreen() {
             Text("POSE: ${bone.name}",style=MaterialTheme.typography.titleMedium)
             Text("Parent: ${bone.parentId ?: "None / Root"}")
             Text("Local rotation: ${bone.rotation.toInt()}°")
-            Slider(value=bone.rotation,onValueChange={v->pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(rotation=v)else it})},valueRange=-180f..180f)
+            Slider(value=bone.rotation,onValueChange={v->pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(rotation=v)else it})},valueRange=-180f..180f)
             Text("Local X: ${"%.2f".format(bone.x)}")
-            Slider(value=bone.x,onValueChange={v->pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(x=v)else it})},valueRange=-2f..2f)
+            Slider(value=bone.x,onValueChange={v->pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(x=v)else it})},valueRange=-2f..2f)
             Text("Local Y: ${"%.2f".format(bone.y)}")
-            Slider(value=bone.y,onValueChange={v->pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(y=v)else it})},valueRange=-2f..2f)
+            Slider(value=bone.y,onValueChange={v->pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(y=v)else it})},valueRange=-2f..2f)
         } }
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("BONE ANIMATION TIMELINE",style=MaterialTheme.typography.titleMedium)
@@ -474,14 +476,14 @@ fun AdvancedRiggingScreen() {
             Text("Selected bone: ${bone?.name ?: selected} • rotation: ${bone?.rotation?.toInt() ?: 0}°",style=MaterialTheme.typography.bodySmall)
             val previewRotation=evaluateNovaRigRotation(selected,rigKeyframes,rigFrame)
             OutlinedButton(
-                onClick={previewRotation?.let{angle->pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(rotation=angle)else it});status="Applied animation pose at frame $rigFrame."}},
+                onClick={previewRotation?.let{angle->pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(rotation=angle)else it});status="Applied animation pose at frame $rigFrame."}},
                 enabled=previewRotation!=null && bone!=null,
                 modifier=Modifier.fillMaxWidth()
             ) { Text("Apply animation pose at current frame") }
             Button(
                 onClick={
                     val current=bone ?: return@Button
-                    pendingPoseGlb=null;pendingPoseFrame=-1
+                    pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1
                     rigKeyframes=rigKeyframes.filterNot{it.boneId==current.id && it.frame==rigFrame} + NovaRigKeyframe(current.id,rigFrame,evaluateNovaRigRotation(current.id,rigKeyframes,rigFrame) ?: current.rotation)
                     status="Recorded ${current.name} rotation at frame $rigFrame."
                 },
@@ -489,7 +491,7 @@ fun AdvancedRiggingScreen() {
                 modifier=Modifier.fillMaxWidth()
             ) { Text("Record selected bone keyframe") }
             OutlinedButton(
-                onClick={pendingPoseGlb=null;pendingPoseFrame=-1;rigKeyframes=rigKeyframes.filterNot{it.boneId==selected && it.frame==rigFrame};status="Removed selected bone key at frame $rigFrame."},
+                onClick={pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1;rigKeyframes=rigKeyframes.filterNot{it.boneId==selected && it.frame==rigFrame};status="Removed selected bone key at frame $rigFrame."},
                 enabled=rigKeyframes.any{it.boneId==selected && it.frame==rigFrame},
                 modifier=Modifier.fillMaxWidth()
             ) { Text("Delete key at current frame") }
@@ -504,7 +506,7 @@ fun AdvancedRiggingScreen() {
             rig.bones.forEach { influenceBone ->
                 val weight=rig.weights[selectedVertex].orEmpty().firstOrNull{it.boneId==influenceBone.id}?.weight ?: 0f
                 Text("${influenceBone.name} weight: ${"%.2f".format(weight)}")
-                Slider(value=weight,onValueChange={v->pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.setWeight(selectedVertex,influenceBone.id,v)})
+                Slider(value=weight,onValueChange={v->pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.setWeight(selectedVertex,influenceBone.id,v)})
             }
             Text("TWO-BONE IK SOLVER",style=MaterialTheme.typography.titleSmall)
             Text("Target X: ${"%.2f".format(ikTargetX)}")
@@ -513,7 +515,7 @@ fun AdvancedRiggingScreen() {
             Slider(value=ikTargetY,onValueChange={ikTargetY=it},valueRange=-1.5f..1.5f)
             val ik=solveNovaTwoBoneIk(ikTargetX,ikTargetY,.65f,.65f)
             Text("IK solution • shoulder ${ik.rootDegrees.toInt()}° • elbow ${ik.jointDegrees.toInt()}°")
-            OutlinedButton(onClick={pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{when(it.id){"arm_l"->it.copy(rotation=ik.rootDegrees);"arm_r"->it.copy(rotation=ik.jointDegrees);else->it}});status="Two-bone IK pose applied to arm controls."},modifier=Modifier.fillMaxWidth()){Text("Apply IK to arm bones")}
+            OutlinedButton(onClick={pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1;rig=rig.copy(bones=rig.bones.map{when(it.id){"arm_l"->it.copy(rotation=ik.rootDegrees);"arm_r"->it.copy(rotation=ik.jointDegrees);else->it}});status="Two-bone IK pose applied to arm controls."},modifier=Modifier.fillMaxWidth()){Text("Apply IK to arm bones")}
             Text("Rig pose preview and 30 FPS keyframe playback are available here; exported GLB carries JOINTS_0 / WEIGHTS_0 and rotation animation.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
             Button(onClick={val errors=rig.validate();status=if(errors.isEmpty()) "Rig validation passed • ${rig.bones.size} bones • ${rig.weights.size} weighted vertices." else errors.first()},modifier=Modifier.fillMaxWidth()){Text("Validate rig")}
             OutlinedButton(onClick={pending=serializeNovaRigProject(rig,rigKeyframes);save.launch("nova_rig_project.json")},modifier=Modifier.fillMaxWidth()){Text("Export rig + animation project JSON")}
@@ -662,7 +664,7 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
 }
 
 @Composable
-internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>) {
+internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>, onPreviewInFilament: (ByteArray) -> Unit = {}) {
     var active by remember { mutableStateOf("UV / Texture") }
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex=listOf("UV / Texture","Rigging","Render").indexOf(active).coerceAtLeast(0)) {
@@ -672,7 +674,7 @@ internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>) {
         }
         when(active) {
             "UV / Texture" -> UvTextureStudioScreen()
-            "Rigging" -> AdvancedRiggingScreen()
+            "Rigging" -> AdvancedRiggingScreen(onPreviewInFilament)
             else -> NovaRenderStudioScreen(objects)
         }
     }
