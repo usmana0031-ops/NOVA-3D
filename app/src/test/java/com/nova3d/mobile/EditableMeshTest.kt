@@ -44,7 +44,7 @@ class EditableMeshTest {
         val matte = applyMaterialPreset(source, "Matte")
         val ceramic = applyMaterialPreset(source, "Ceramic")
         val rubber = applyMaterialPreset(source, "Rubber")
-        val glass = applyMaterialPreset(source, "Glass Look")
+        val glass = applyMaterialPreset(source, "Glossy")
         assertEquals(0.92f, metal.metallic, 0.0001f)
         assertEquals(0.22f, metal.roughness, 0.0001f)
         assertEquals(0.08f, plastic.metallic, 0.0001f)
