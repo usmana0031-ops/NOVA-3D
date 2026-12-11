@@ -49,6 +49,10 @@ private val NovaMaterialPalette = listOf("#56D9E8", "#9274FF", "#FF6677", "#65D6
 private fun novaColor(hex: String): Color = runCatching {
     Color(android.graphics.Color.parseColor(hex))
 }.getOrDefault(Cyan)
+private fun novaDisplayColor(hex: String, selected: Boolean): Color {
+    val base = novaColor(hex)
+    return if (selected) Color((base.red + 1f) * 0.5f, (base.green + 1f) * 0.5f, (base.blue + 1f) * 0.5f, base.alpha) else base
+}
 
 private data class NovaProject(val id: String, val name: String, val snapshot: String = "", val updatedAt: Long = System.currentTimeMillis())
 
@@ -684,8 +688,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         val p = Position(obj.x, obj.y, obj.z)
                         val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
                         val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
-                        val material = remember(engine, materialLoader, obj.colorHex, obj.metallic, obj.roughness) {
-                            materialLoader.createColorInstance(novaColor(obj.colorHex), metallic = obj.metallic.coerceIn(0f, 1f), roughness = obj.roughness.coerceIn(0.04f, 1f))
+                        val material = remember(engine, materialLoader, obj.colorHex, obj.metallic, obj.roughness, isSelected) {
+                            materialLoader.createColorInstance(novaDisplayColor(obj.colorHex, isSelected), metallic = obj.metallic.coerceIn(0f, 1f), roughness = obj.roughness.coerceIn(0.04f, 1f))
                         }
                         if (obj.type == "sphere") {
                             SphereNode(
