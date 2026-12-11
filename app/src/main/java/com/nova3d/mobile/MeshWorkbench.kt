@@ -202,6 +202,7 @@ fun MeshWorkbenchScreen() {
     var message by remember { mutableStateOf("Cube mesh loaded • select a face and apply an operation.") }
     val context = LocalContext.current
     var pendingObj by remember { mutableStateOf("") }
+    var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
     val openObj = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             val result = runCatching {
@@ -227,7 +228,6 @@ fun MeshWorkbenchScreen() {
         }
         pendingObj = ""
     }
-    var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
     fun apply(next: EditableMesh, label: String) {
         val errors=next.validate()
         if(errors.isNotEmpty()) { message="Operation blocked: ${errors.first()}"; return }
