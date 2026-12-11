@@ -28,11 +28,37 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
         if (vertices.isEmpty()) errors += "Mesh has no vertices."
         if (faces.isEmpty()) errors += "Mesh has no faces."
         if (vertices.any { !it.finite() }) errors += "Mesh contains non-finite coordinates."
+        val edgeUse = mutableMapOf<Pair<Int, Int>, Int>()
         faces.forEachIndexed { i, f ->
             if (f.vertices.size < 3) errors += "Face $i has fewer than three corners."
             if (f.vertices.distinct().size != f.vertices.size) errors += "Face $i repeats a vertex."
-            if (f.vertices.any { it !in vertices.indices }) errors += "Face $i references an invalid vertex."
+            if (f.vertices.any { it !in vertices.indices }) {
+                errors += "Face $i references an invalid vertex."
+            } else if (f.vertices.size >= 3) {
+                val points = f.vertices.map { vertices[it] }
+                val origin = points.first()
+                var areaVector = MeshPoint(0f, 0f, 0f)
+                for (corner in 1 until points.lastIndex) {
+                    val a = points[corner] - origin
+                    val b = points[corner + 1] - origin
+                    areaVector += MeshPoint(
+                        a.y * b.z - a.z * b.y,
+                        a.z * b.x - a.x * b.z,
+                        a.x * b.y - a.y * b.x
+                    )
+                }
+                if (areaVector.x * areaVector.x + areaVector.y * areaVector.y + areaVector.z * areaVector.z < 1e-12f) {
+                    errors += "Face $i is degenerate."
+                }
+                f.vertices.indices.forEach { corner ->
+                    val a = f.vertices[corner]
+                    val b = f.vertices[(corner + 1) % f.vertices.size]
+                    val edge = if (a < b) a to b else b to a
+                    edgeUse[edge] = (edgeUse[edge] ?: 0) + 1
+                }
+            }
         }
+        if (edgeUse.values.any { it > 2 }) errors += "Mesh contains a non-manifold edge used by more than two faces."
         return errors
     }
     fun faceNormal(faceIndex: Int): MeshPoint {
