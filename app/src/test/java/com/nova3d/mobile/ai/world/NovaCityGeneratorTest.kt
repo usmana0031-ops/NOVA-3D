@@ -15,6 +15,24 @@ class NovaCityGeneratorTest {
   assertTrue(w.objects.all{it.id.isNotBlank()&&it.name.isNotBlank()})
   assertTrue(w.objects.size<=w.settings.maxObjects)
  }
+ @Test fun requestedBuildingCountFitsGeneratedGridWithoutOverflowRows(){
+  val g=NovaCityGenerator()
+  val settings=g.settingsFromPrompt("Create a city with 12 buildings",12)
+  assertEquals(4,settings.widthBlocks)
+  assertEquals(3,settings.depthBlocks)
+  val world=g.generate("Create a city with 12 buildings",settings)
+  val structures=world.objects.filter{it.name.endsWith(" Structure")}
+  assertEquals(12,structures.size)
+  val halfWidth=settings.widthBlocks*7.2f/2f
+  val halfDepth=settings.depthBlocks*7.2f/2f
+  assertTrue(structures.all{ kotlin.math.abs(it.x)<halfWidth && kotlin.math.abs(it.z)<halfDepth })
+ }
+ @Test fun defaultCityCountExpandsGridToFitAllBuildings(){
+  val settings=NovaCityGenerator().settingsFromPrompt("Create a huge city")
+  assertEquals(settings.buildingCount,settings.widthBlocks*settings.depthBlocks.coerceAtLeast(1).let { cells -> minOf(cells,settings.buildingCount) })
+  assertTrue(settings.widthBlocks>=6)
+  assertTrue(settings.depthBlocks>=6)
+ }
  @Test fun naturalEnvironmentCreatesTerrainTreesAndRocks(){
   val w=NovaCityGenerator().generate("Create a mountain forest environment")
   assertEquals(NovaWorldKind.NATURAL_ENVIRONMENT,w.settings.kind)
@@ -36,7 +54,8 @@ class NovaCityGeneratorTest {
   assertTrue(world.objects.count{it.name.startsWith("Rain drop")} > 20)
   assertTrue(world.objects.any{it.name.startsWith("Street Light")})
   assertTrue(world.warnings.none{it.contains("renderer integration")})
-  assertTrue(world.warnings.any{it.contains("static particle geometry")})
+  assertTrue(world.warnings.any{it.contains("looping vertical animation")})
+  assertTrue(world.warnings.none{it.contains("animated weather simulation is not enabled")})
  }
  @Test fun cloudyAndFogWeatherAreRepresentedByEditableObjects(){
   val g=NovaCityGenerator()
