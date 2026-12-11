@@ -393,8 +393,11 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
             pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1
             if (skeleton != null) {
                 rig=skeleton.rig
+                rigKeyframes=emptyList()
+                rigFrame=0
+                playing=false
                 selected=skeleton.rig.bones.first { it.parentId == null }.id
-                status="Original GLB skeleton imported • ${skeleton.rig.bones.size} joints • edit Z-axis rotations and export a posed copy."
+                status="Original GLB skeleton imported • ${skeleton.rig.bones.size} joints • edit Z-axis rotations and export animation tracks."
             } else {
                 rig=rig.copy(weights=weights)
                 status="GLB mesh loaded • ${weights.size} vertices initialized to root bone weights. Add a NOVA rig before binding."
