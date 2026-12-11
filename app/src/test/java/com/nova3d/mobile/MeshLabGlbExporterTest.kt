@@ -32,8 +32,8 @@ class MeshLabGlbExporterTest {
         assertEquals(8, json.getJSONArray("accessors").getJSONObject(0).getInt("count"))
         assertEquals(8, json.getJSONArray("accessors").getJSONObject(1).getInt("count"))
         assertEquals(36, json.getJSONArray("accessors").getJSONObject(2).getInt("count"))
-        assertEquals(4, json.getJSONArray("accessors").getJSONObject(2).getInt("componentType"))
-        assertEquals(json.getJSONObject("buffers").getJSONArray("unused").length(), 0)
+        assertEquals(5125, json.getJSONArray("accessors").getJSONObject(2).getInt("componentType"))
+        assertEquals(8 * 12 + 8 * 12 + 36 * 4, json.getJSONArray("buffers").getJSONObject(0).getInt("byteLength"))
     }
 
     @Test fun glbBinaryChunkContainsFiniteVertexAndNormalData() {
