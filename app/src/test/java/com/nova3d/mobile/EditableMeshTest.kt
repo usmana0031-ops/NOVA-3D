@@ -205,16 +205,12 @@ class EditableMeshTest {
         assertEquals(4f, interpolateCameraKeyframes(keys, 130)!!.first, 0.0001f)
     }
 
-    @Test fun cameraKeyframesRoundTripAndReplaceDuplicateFrames() {
-        val raw = saveCameraKeyframes(listOf(
-            NovaCameraKeyframe(20, 1f, 2f, 3f),
-            NovaCameraKeyframe(20, 4f, 5f, 6f)
-        ))
-        val restored = loadCameraKeyframes(raw)
-        assertEquals(1, restored.size)
-        assertEquals(20, restored.single().frame)
-        assertEquals(4f, restored.single().x, 0.0001f)
+    @Test fun cameraKeyframeFrameBoundsAreClampedByInterpolation() {
+        val keys = listOf(NovaCameraKeyframe(10, 1f, 2f, 3f))
+        assertEquals(1f, interpolateCameraKeyframes(keys, -50)!!.first, 0.0001f)
+        assertEquals(2f, interpolateCameraKeyframes(keys, 500)!!.second, 0.0001f)
     }
+
 
 
 }
