@@ -304,6 +304,8 @@ fun MeshWorkbenchScreen() {
     val context = LocalContext.current
     var pendingObj by remember { mutableStateOf("") }
     var pendingMeshProject by remember { mutableStateOf("") }
+    var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
+    var redo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
     val openMeshProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) runCatching {
             val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
@@ -326,8 +328,6 @@ fun MeshWorkbenchScreen() {
         pendingMeshProject = ""
     }
     var pendingGlb by remember { mutableStateOf<ByteArray?>(null) }
-    var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
-    var redo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
     var moveX by remember { mutableFloatStateOf(0f) }
     var moveY by remember { mutableFloatStateOf(0f) }
     var moveZ by remember { mutableFloatStateOf(0f) }
