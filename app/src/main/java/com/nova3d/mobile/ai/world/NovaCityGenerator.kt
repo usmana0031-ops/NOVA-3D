@@ -95,7 +95,7 @@ internal class NovaCityGenerator {
   val night=s.timeOfDay==NovaTimeOfDay.NIGHT
   val step=7.2f;val w=s.widthBlocks*step;val d=s.depthBlocks*step
   add("City Ground","cube",0f,-.72f,0f,w+5f,.16f,d+5f,ground,.04f,.9f,"ground")
-  for(row in 0..s.depthBlocks){val z=(row-s.depthBlocks/2f)*step-step/2f
+  for(row in 0..s.depthBlocks){val z=(row-s.depthBlocks/2f)*step
    add("Road "+(row+1),"cube",0f,-.61f,z,w+step,.045f,1.45f,"#202735",.02f,.94f,"roads")
    var x=-w/2;var k=0;while(x<w/2){add("Road Marking "+row+"-"+k,"cube",x,-.579f,z,.62f,.012f,.055f,"#E9DFAE",0f,.8f,"markings");x+=1.45f;k++}}
   for(col in 0..s.widthBlocks){val x=(col-s.widthBlocks/2f)*step-step/2f
