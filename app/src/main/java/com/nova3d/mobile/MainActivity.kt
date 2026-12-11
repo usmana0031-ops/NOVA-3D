@@ -57,6 +57,16 @@ private fun novaDisplayColor(hex: String, selected: Boolean): Color {
     return if (selected) Color((base.red + 1f) * 0.5f, (base.green + 1f) * 0.5f, (base.blue + 1f) * 0.5f, base.alpha) else base
 }
 
+internal fun applyMaterialPreset(obj: ScenePrimitive, preset: String): ScenePrimitive = when (preset.lowercase()) {
+    "metal" -> obj.copy(metallic = 0.92f, roughness = 0.22f)
+    "plastic" -> obj.copy(metallic = 0.08f, roughness = 0.24f)
+    "matte" -> obj.copy(metallic = 0.02f, roughness = 0.88f)
+    "ceramic" -> obj.copy(metallic = 0.12f, roughness = 0.18f)
+    "rubber" -> obj.copy(metallic = 0f, roughness = 0.96f)
+    "glass look" -> obj.copy(metallic = 0.05f, roughness = 0.06f)
+    else -> obj
+}
+
 private data class NovaProject(val id: String, val name: String, val snapshot: String = "", val updatedAt: Long = System.currentTimeMillis())
 
 internal data class ScenePrimitive(
@@ -1564,6 +1574,15 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     }
                 }
                 Text(selectedObject.colorHex.uppercase() + "  •  applies to selected objects", color = Muted, fontSize = 9.sp)
+                Text("PBR MATERIAL PRESETS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("Metal", "Plastic", "Matte", "Ceramic", "Rubber", "Glass Look").forEach { preset ->
+                        OutlinedButton(
+                            onClick = { updateSelectedMany { applyMaterialPreset(it, preset) } },
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                        ) { Text(preset, fontSize = 9.sp, color = Cyan) }
+                    }
+                }
                 AxisSlider("Metal", selectedObject.metallic, 0f, 1f) { value ->
                     val delta = value - selectedObject.metallic
                     updateSelectedMany { it.copy(metallic = (it.metallic + delta).coerceIn(0f, 1f)) }
