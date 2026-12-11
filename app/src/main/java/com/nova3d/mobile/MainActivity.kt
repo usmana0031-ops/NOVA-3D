@@ -1990,6 +1990,10 @@ private fun DirectorScreen(onGenerate: (String) -> Unit) {
         "Modern office" to "Create a modern office room interior with a desk and display",
         "Green forest" to "Create a green nature forest with trees and rocks",
         "Product showcase" to "Create a premium product showcase with a bottle on a plinth",
+        "Robot character" to "Create a futuristic red robot character",
+        "Space planet" to "Create a solar system planet display with orbit moons",
+        "Race car" to "Create a blue race car",
+        "Modern house" to "Create a small modern house",
         "Abstract art" to "Create an abstract geometric art installation"
     )
     Text("NOVA DIRECTOR", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
