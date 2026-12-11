@@ -380,6 +380,12 @@ fun AdvancedRiggingScreen() {
             Text("Frame: $rigFrame • 30 FPS export")
             Slider(value=rigFrame.toFloat(),onValueChange={rigFrame=it.roundToInt().coerceIn(0,120)},valueRange=0f..120f,steps=119)
             Text("Selected bone: ${bone?.name ?: selected} • rotation: ${bone?.rotation?.toInt() ?: 0}°",style=MaterialTheme.typography.bodySmall)
+            val previewRotation=evaluateNovaRigRotation(selected,rigKeyframes,rigFrame)
+            OutlinedButton(
+                onClick={previewRotation?.let{angle->rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(rotation=angle)else it});status="Applied animation pose at frame $rigFrame."}},
+                enabled=previewRotation!=null && bone!=null,
+                modifier=Modifier.fillMaxWidth()
+            ) { Text("Apply animation pose at current frame") }
             Button(
                 onClick={
                     val current=bone ?: return@Button
