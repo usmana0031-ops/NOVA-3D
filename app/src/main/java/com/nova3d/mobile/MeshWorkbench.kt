@@ -45,7 +45,6 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
     fun extrudeFace(faceIndex: Int, distance: Float): EditableMesh {
         val face = faces.getOrNull(faceIndex) ?: return this
         if (face.vertices.size < 3 || face.vertices.any { it !in vertices.indices }) return this
-        val center = face.vertices.map { vertices[it] }.reduce { a,b -> a+b } * (1f/face.vertices.size)
         val offset = faceNormal(faceIndex) * distance.coerceIn(-5f,5f)
         val nextVertices = vertices + face.vertices.map { vertices[it] + offset }
         val base = vertices.size
@@ -54,7 +53,12 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
             val j = (i+1) % face.vertices.size
             MeshPolygon(listOf(face.vertices[i], face.vertices[j], top[j], top[i]))
         }
-        return copy(vertices = nextVertices, faces = faces + walls + MeshPolygon(top))
+        val replacement = walls + MeshPolygon(top)
+        val nextFaces = faces.toMutableList().also {
+            it.removeAt(faceIndex)
+            it.addAll(faceIndex, replacement)
+        }
+        return copy(vertices = nextVertices, faces = nextFaces)
     }
     fun insetFace(faceIndex: Int, amount: Float): EditableMesh {
         val face = faces.getOrNull(faceIndex) ?: return this
@@ -68,7 +72,12 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
             val j=(i+1)%face.vertices.size
             MeshPolygon(listOf(face.vertices[i],face.vertices[j],innerIds[j],innerIds[i]))
         }
-        return copy(vertices = vertices + inner, faces = faces + ring + MeshPolygon(innerIds))
+        val replacement = ring + MeshPolygon(innerIds)
+        val nextFaces = faces.toMutableList().also {
+            it.removeAt(faceIndex)
+            it.addAll(faceIndex, replacement)
+        }
+        return copy(vertices = vertices + inner, faces = nextFaces)
     }
     fun subdivideFace(faceIndex: Int): EditableMesh {
         val face = faces.getOrNull(faceIndex) ?: return this
