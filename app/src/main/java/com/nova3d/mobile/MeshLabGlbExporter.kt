@@ -4,9 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sqrt
 
 /**
  * Converts the Mesh Lab's editable polygon mesh into a standards-compliant GLB 2.0
@@ -79,9 +76,7 @@ internal fun exportEditableMeshToGlb(mesh: EditableMesh, meshName: String = "NOV
                 .put("min", JSONArray().put(minX).put(minY).put(minZ))
                 .put("max", JSONArray().put(maxX).put(maxY).put(maxZ)))
             .put(JSONObject().put("bufferView", 1).put("componentType", 5126).put("count", vertexCount).put("type", "VEC3"))
-            .put(JSONObject().put("bufferView", 2).put("componentType", 5125).put("count", indexCount).put("type", "SCALAR")
-                .put("min", JSONArray().put(0))
-                .put("max", JSONArray().put(vertexCount - 1)))
+            .put(JSONObject().put("bufferView", 2).put("componentType", 5125).put("count", indexCount).put("type", "SCALAR"))
         )
 
     val jsonRaw = root.toString().toByteArray(Charsets.UTF_8)
@@ -91,8 +86,8 @@ internal fun exportEditableMeshToGlb(mesh: EditableMesh, meshName: String = "NOV
     val output = ByteBuffer.allocate(totalLength).order(ByteOrder.LITTLE_ENDIAN)
     output.putInt(0x46546C67).putInt(2).putInt(totalLength)
     output.putInt(jsonLength).putInt(0x4E4F534A).put(jsonRaw)
-    repeat(jsonLength - jsonRaw.size) { output.put(0x20) }
+    repeat(jsonLength - jsonRaw.size) { output.put(0x20.toByte()) }
     output.putInt(binLength).putInt(0x004E4942).put(binary.array())
-    repeat(binLength - binaryLength) { output.put(0) }
+    repeat(binLength - binaryLength) { output.put(0.toByte()) }
     return output.array()
 }
