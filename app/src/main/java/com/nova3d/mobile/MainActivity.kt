@@ -1793,7 +1793,14 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     Spacer(Modifier.height(6.dp))
     OutlinedButton(
         onClick = {
-            onExportGlb(runCatching { exportNovaPrimitivesToGlb(objects) })
+            onExportGlb(runCatching {
+                val novaScene = exportNovaPrimitivesToGlb(objects)
+                if (modelUri.isNullOrBlank()) novaScene else {
+                    val importedBytes = context.contentResolver.openInputStream(Uri.parse(modelUri))
+                        ?.use { it.readBytes() } ?: error("Could not read the imported model for scene export.")
+                    mergeGlbScenes(importedBytes, novaScene)
+                }
+            })
         },
         enabled = objects.any { it.visible },
         modifier = Modifier.fillMaxWidth().height(44.dp),
