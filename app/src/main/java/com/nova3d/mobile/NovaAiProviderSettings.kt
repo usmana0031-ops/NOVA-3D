@@ -103,6 +103,41 @@ internal object NovaAiProviderVault {
     }
 }
 
+internal suspend fun generateNovaAiText(context: Context, prompt: String): String = withContext(Dispatchers.IO) {
+    require(prompt.isNotBlank()) { "Enter a prompt first." }
+    val config = NovaAiProviderVault.load(context) ?: error("Save provider settings first.")
+    val apiKey = NovaAiProviderVault.readApiKey(context)
+    val endpoint = config.endpoint.trim().removeSuffix("/")
+    require(endpoint.startsWith("https://", ignoreCase = true)) { "Only HTTPS provider endpoints are supported." }
+    val requestUrl = if (endpoint.endsWith("/chat/completions")) endpoint else "$endpoint/v1/chat/completions"
+    val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
+        requestMethod = "POST"
+        connectTimeout = 15000
+        readTimeout = 60000
+        doOutput = true
+        setRequestProperty("Authorization", "Bearer $apiKey")
+        setRequestProperty("Content-Type", "application/json")
+        setRequestProperty("Accept", "application/json")
+    }
+    try {
+        val body = JSONObject()
+            .put("model", config.model)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+            .put("max_tokens", 900)
+        connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) error("Provider returned HTTP $code: $response".take(500))
+        JSONObject(response).optJSONArray("choices")?.optJSONObject(0)
+            ?.optJSONObject("message")?.optString("content")
+            ?.takeIf { it.isNotBlank() }
+            ?: error("Provider returned no text content.")
+    } finally {
+        connection.disconnect()
+    }
+}
+
 internal suspend fun testNovaAiProviderConnection(context: Context): String = withContext(Dispatchers.IO) {
     val config = NovaAiProviderVault.load(context) ?: error("Save provider settings first.")
     val apiKey = NovaAiProviderVault.readApiKey(context)
@@ -154,6 +189,8 @@ internal fun NovaAiProviderSettingsScreen() {
     var hasSavedKey by remember { mutableStateOf(saved != null) }
     var status by remember { mutableStateOf(if (saved != null) "Encrypted provider settings found. Enter the API key again only if you want to replace it." else "No remote provider configured. Offline scene generation remains available.") }
     var busy by remember { mutableStateOf(false) }
+    var prompt by remember { mutableStateOf("Create a concise cinematic 3D scene brief for a futuristic city at night. Include environment, lighting, camera and editable props.") }
+    var generatedText by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("REMOTE AI PROVIDER", style = MaterialTheme.typography.titleLarge)
@@ -208,6 +245,28 @@ internal fun NovaAiProviderSettingsScreen() {
             }
         }
         Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-        Text("This connector currently validates text generation only. It does not claim image-to-3D, text-to-3D, rigging or video generation unless a separate compatible provider is implemented.", style = MaterialTheme.typography.bodySmall)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("AI SCENE BRIEF", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(), label = { Text("Prompt") }, minLines = 3)
+                Button(
+                    enabled = !busy && hasSavedKey && prompt.isNotBlank(),
+                    onClick = {
+                        busy = true
+                        generatedText = ""
+                        status = "Generating text with the configured provider…"
+                        scope.launch {
+                            runCatching { generateNovaAiText(context, prompt) }
+                                .onSuccess { generatedText = it; status = "AI text generation completed." }
+                                .onFailure { status = "Generation failed: ${it.message}" }
+                            busy = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (busy) "Working…" else "Generate scene brief") }
+                if (generatedText.isNotBlank()) Text(generatedText, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Text("This connector currently supports OpenAI-compatible text generation only. It does not claim image-to-3D, text-to-3D mesh generation, rigging or video generation unless a separate compatible provider is implemented.", style = MaterialTheme.typography.bodySmall)
     }
 }
