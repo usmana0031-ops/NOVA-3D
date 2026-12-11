@@ -140,6 +140,129 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
         visiting.remove(nodeIndex)
         return transformLocal(parentPoint,nodes.getJSONObject(nodeIndex))
     }
+
+    // Column-major 4x4 matrix helpers used by glTF node transforms and linear blend skinning.
+    fun multiply4(a:FloatArray,b:FloatArray):FloatArray {
+        val out=FloatArray(16)
+        for(c in 0..3) for(r in 0..3) for(k in 0..3) out[c*4+r]+=a[k*4+r]*b[c*4+k]
+        return out
+    }
+    fun inverse4(m:FloatArray):FloatArray {
+        val a=Array(4){r->DoubleArray(8){c->when { c<4 -> m[c*4+r].toDouble(); c-4==r -> 1.0; else -> 0.0 }}}
+        for(col in 0..3) {
+            var pivot=col
+            for(r in col+1..3) if(kotlin.math.abs(a[r][col])>kotlin.math.abs(a[pivot][col])) pivot=r
+            require(kotlin.math.abs(a[pivot][col])>1e-12) { "Skinned mesh node transform is singular." }
+            val tmp=a[col];a[col]=a[pivot];a[pivot]=tmp
+            val divisor=a[col][col];for(c in 0..7)a[col][c]/=divisor
+            for(r in 0..3) if(r!=col){val factor=a[r][col];for(c in 0..7)a[r][c]-=factor*a[col][c]}
+        }
+        return FloatArray(16){i->a[i%4][4+i/4].toFloat()}
+    }
+    fun nodeLocalMatrix(node:JSONObject):FloatArray {
+        val matrix=node.optJSONArray("matrix")
+        if(matrix!=null && matrix.length()==16) return FloatArray(16){matrix.getDouble(it).toFloat()}
+        val t=node.optJSONArray("translation") ?: JSONArray().put(0).put(0).put(0)
+        val s=node.optJSONArray("scale") ?: JSONArray().put(1).put(1).put(1)
+        val q=node.optJSONArray("rotation") ?: JSONArray().put(0).put(0).put(0).put(1)
+        val x=q.optDouble(0).toFloat();val y=q.optDouble(1).toFloat();val z=q.optDouble(2).toFloat();val w=q.optDouble(3,1.0).toFloat()
+        val xx=x*x;val yy=y*y;val zz=z*z;val xy=x*y;val xz=x*z;val yz=y*z;val wx=w*x;val wy=w*y;val wz=w*z
+        return floatArrayOf(
+            (1-2*(yy+zz))*s.optDouble(0,1.0).toFloat(),(2*(xy+wz))*s.optDouble(0,1.0).toFloat(),(2*(xz-wy))*s.optDouble(0,1.0).toFloat(),0f,
+            (2*(xy-wz))*s.optDouble(1,1.0).toFloat(),(1-2*(xx+zz))*s.optDouble(1,1.0).toFloat(),(2*(yz+wx))*s.optDouble(1,1.0).toFloat(),0f,
+            (2*(xz+wy))*s.optDouble(2,1.0).toFloat(),(2*(yz-wx))*s.optDouble(2,1.0).toFloat(),(1-2*(xx+yy))*s.optDouble(2,1.0).toFloat(),0f,
+            t.optDouble(0).toFloat(),t.optDouble(1).toFloat(),t.optDouble(2).toFloat(),1f
+        )
+    }
+    fun transformPoint(m:FloatArray,p:Triple<Float,Float,Float>):Triple<Float,Float,Float> {
+        val x=p.first;val y=p.second;val z=p.third
+        return Triple(m[0]*x+m[4]*y+m[8]*z+m[12],m[1]*x+m[5]*y+m[9]*z+m[13],m[2]*x+m[6]*y+m[10]*z+m[14])
+    }
+    val parentByNode=mutableMapOf<Int,Int>()
+    for(parentIndex in 0 until nodes.length()) {
+        val children=nodes.getJSONObject(parentIndex).optJSONArray("children") ?: continue
+        for(childIndex in 0 until children.length()) parentByNode[children.getInt(childIndex)]=parentIndex
+    }
+    val worldCache=mutableMapOf<Int,FloatArray>()
+    val worldVisiting=mutableSetOf<Int>()
+    fun nodeWorld(index:Int):FloatArray {
+        worldCache[index]?.let{return it}
+        require(index in 0 until nodes.length() && worldVisiting.add(index)) { "GLB node hierarchy contains an invalid reference or cycle." }
+        val local=nodeLocalMatrix(nodes.getJSONObject(index))
+        val parent=parentByNode[index]
+        val world=if(parent==null)local else multiply4(nodeWorld(parent),local)
+        worldVisiting.remove(index);worldCache[index]=world
+        return world
+    }
+    fun readVectorAccessor(index:Int, type:String, components:Int, allowed:Set<Int>):Pair<JSONObject,List<FloatArray>> {
+        require(index in 0 until accessors.length()) { "Skin attribute accessor index is invalid." }
+        val accessor=accessors.getJSONObject(index)
+        val component=accessor.optInt("componentType")
+        require(accessor.optString("type")==type && component in allowed && !accessor.has("sparse")) { "Skin attribute accessor has an unsupported type or sparse data." }
+        val viewIndex=accessor.optInt("bufferView",-1)
+        require(viewIndex in 0 until views.length()) { "Skin attribute accessor has no buffer view." }
+        val view=views.getJSONObject(viewIndex)
+        require(view.optInt("buffer",0)==0) { "Only the embedded GLB skin buffer is supported." }
+        val bytesPer=when(component){5121->1;5123->2;5126->4;else->error("Unsupported skin attribute component type.")}
+        val packed=components*bytesPer
+        val stride=view.optInt("byteStride",packed)
+        val start=view.optInt("byteOffset",0)+accessor.optInt("byteOffset",0)
+        val count=accessor.optInt("count",0)
+        require(count>0 && stride>=packed && start>=0 && start.toLong()+(count-1L)*stride+packed<=view.optInt("byteOffset",0).toLong()+view.optInt("byteLength",0) && start.toLong()+(count-1L)*stride+packed<=binary.size) { "Skin attribute data exceeds its GLB buffer view." }
+        val data=ByteBuffer.wrap(binary).order(ByteOrder.LITTLE_ENDIAN)
+        val normalized=accessor.optBoolean("normalized",false)
+        val values=(0 until count).map { row ->
+            FloatArray(components){c->
+                val at=start+row*stride+c*bytesPer
+                when(component){
+                    5126->data.getFloat(at)
+                    5121->(data.get(at).toInt() and 255).toFloat() / if(normalized)255f else 1f
+                    5123->(data.getShort(at).toInt() and 65535).toFloat() / if(normalized)65535f else 1f
+                    else->0f
+                }
+            }
+        }
+        return accessor to values
+    }
+    fun skinPositions(positions:List<Triple<Float,Float,Float>>,primitive:JSONObject,meshNodeIndex:Int):List<Triple<Float,Float,Float>> {
+        val meshNode=nodes.getJSONObject(meshNodeIndex)
+        val skinIndex=meshNode.optInt("skin",-1)
+        if(skinIndex<0) return positions.map{transformPoint(nodeWorld(meshNodeIndex),it)}
+        val skins=json.optJSONArray("skins") ?: error("Mesh node references a skin but GLB has no skins.")
+        require(skinIndex in 0 until skins.length()) { "Mesh node references an invalid skin." }
+        val skin=skins.getJSONObject(skinIndex)
+        val joints=skin.optJSONArray("joints") ?: error("Skin has no joint list.")
+        require(joints.length()>0) { "Skin has no joints." }
+        val attrs=primitive.optJSONObject("attributes") ?: error("Skinned primitive has no attributes.")
+        require(attrs.has("JOINTS_0") && attrs.has("WEIGHTS_0")) { "Skinned primitive is missing JOINTS_0 or WEIGHTS_0." }
+        val (_,jointRows)=readVectorAccessor(attrs.getInt("JOINTS_0"),"VEC4",4,setOf(5121,5123))
+        val (weightAccessor,weightRows)=readVectorAccessor(attrs.getInt("WEIGHTS_0"),"VEC4",4,setOf(5126,5121,5123))
+        require(jointRows.size==positions.size && weightRows.size==positions.size) { "Skin attribute vertex counts do not match POSITION." }
+        val inverseAccessorIndex=skin.optInt("inverseBindMatrices",-1)
+        val inverseBinds=if(inverseAccessorIndex<0) List(joints.length()){FloatArray(16).also{it[0]=1f;it[5]=1f;it[10]=1f;it[15]=1f}} else {
+            val (_,rows)=readVectorAccessor(inverseAccessorIndex,"MAT4",16,setOf(5126));rows.map{it}
+        }
+        require(inverseBinds.size==joints.length()) { "Inverse bind matrix count does not match skin joints." }
+        val inverseMesh=inverse4(nodeWorld(meshNodeIndex))
+        val jointMatrices=(0 until joints.length()).map { j->
+            val nodeIndex=joints.getInt(j)
+            require(nodeIndex in 0 until nodes.length()) { "Skin references an invalid joint node." }
+            multiply4(multiply4(inverseMesh,nodeWorld(nodeIndex)),inverseBinds[j])
+        }
+        return positions.indices.map { vertex->
+            var x=0f;var y=0f;var z=0f;var total=0f
+            for(slot in 0..3) {
+                val joint=jointRows[vertex][slot].toInt()
+                val weight=weightRows[vertex][slot]
+                if(weight<=0f) continue
+                require(joint in jointMatrices.indices) { "Vertex joint index is outside the skin joint list." }
+                val p=transformPoint(jointMatrices[joint],positions[vertex])
+                x+=p.first*weight;y+=p.second*weight;z+=p.third*weight;total+=weight
+            }
+            if(total<=1e-8f) transformPoint(nodeWorld(meshNodeIndex),positions[vertex]) else Triple(x/total,y/total,z/total)
+        }
+    }
+
     val nodeInstances=mutableMapOf<Int,MutableList<Int>>()
     for(i in 0 until nodes.length()) {
         val meshIndex=nodes.getJSONObject(i).optInt("mesh",-1)
@@ -161,11 +284,12 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
             require(ids.size%3==0) { "Triangle primitive index count must be divisible by three." }
             val (color,metal,rough)=colorFor(primitive)
             instances.forEach { nodeIndex ->
+                val renderedPositions=if(nodeIndex>=0) skinPositions(positions,primitive,nodeIndex) else positions
                 for(i in ids.indices step 3) {
                     triangles += NovaRenderTriangle(
-                        transformWorld(positions[ids[i]],nodeIndex),
-                        transformWorld(positions[ids[i+1]],nodeIndex),
-                        transformWorld(positions[ids[i+2]],nodeIndex),
+                        renderedPositions[ids[i]],
+                        renderedPositions[ids[i+1]],
+                        renderedPositions[ids[i+2]],
                         color,metal,rough
                     )
                 }
