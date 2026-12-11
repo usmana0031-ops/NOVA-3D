@@ -55,6 +55,13 @@ private data class ScenePrimitive(
     val scaleX: Float = 1f, val scaleY: Float = 1f, val scaleZ: Float = 1f
 )
 
+private data class SceneHistorySnapshot(
+    val x: Float, val y: Float, val z: Float,
+    val rx: Float, val ry: Float, val rz: Float,
+    val uniformScale: Float,
+    val objects: List<ScenePrimitive>
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -239,6 +246,52 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var projectSaved by remember { mutableStateOf(false) }
     var autoSaveStatus by remember { mutableStateOf("Auto-save ready") }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
+    var undoHistory by remember { mutableStateOf<List<SceneHistorySnapshot>>(emptyList()) }
+    var redoHistory by remember { mutableStateOf<List<SceneHistorySnapshot>>(emptyList()) }
+    var historyApplying by remember { mutableStateOf(false) }
+    fun currentHistorySnapshot() = SceneHistorySnapshot(x, y, z, rx, ry, rz, uniformScale, objects.toList())
+    var lastHistorySnapshot by remember { mutableStateOf(currentHistorySnapshot()) }
+
+    // Capture completed edits after a short debounce so slider drags become one history step.
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, objects) {
+        val current = currentHistorySnapshot()
+        delay(450)
+        if (!historyApplying && current != lastHistorySnapshot) {
+            undoHistory = (undoHistory + lastHistorySnapshot).takeLast(40)
+            redoHistory = emptyList()
+            lastHistorySnapshot = current
+        }
+    }
+    LaunchedEffect(historyApplying) {
+        if (historyApplying) {
+            delay(550)
+            historyApplying = false
+        }
+    }
+    fun applyHistorySnapshot(snapshot: SceneHistorySnapshot) {
+        historyApplying = true
+        x = snapshot.x; y = snapshot.y; z = snapshot.z
+        rx = snapshot.rx; ry = snapshot.ry; rz = snapshot.rz
+        uniformScale = snapshot.uniformScale
+        objects = snapshot.objects
+        lastHistorySnapshot = snapshot
+    }
+    fun undoScene() {
+        if (undoHistory.isEmpty()) return
+        val current = currentHistorySnapshot()
+        val target = undoHistory.last()
+        redoHistory = (redoHistory + current).takeLast(40)
+        undoHistory = undoHistory.dropLast(1)
+        applyHistorySnapshot(target)
+    }
+    fun redoScene() {
+        if (redoHistory.isEmpty()) return
+        val current = currentHistorySnapshot()
+        val target = redoHistory.last()
+        undoHistory = (undoHistory + current).takeLast(40)
+        redoHistory = redoHistory.dropLast(1)
+        applyHistorySnapshot(target)
+    }
 
     // Debounced auto-save: persist the current scene and project snapshot after edits settle.
     LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, modelUri, objects, projectName) {
@@ -283,6 +336,17 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     Text("PROJECT  /  $projectName", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Scene Editor", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { undoScene() }, enabled = undoHistory.isNotEmpty()) {
+                Icon(Icons.Default.Undo, contentDescription = "Undo", tint = if (undoHistory.isNotEmpty()) Cyan else Muted)
+            }
+            IconButton(onClick = { redoScene() }, enabled = redoHistory.isNotEmpty()) {
+                Icon(Icons.Default.Redo, contentDescription = "Redo", tint = if (redoHistory.isNotEmpty()) Cyan else Muted)
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text("UNDO ${undoHistory.size}/40  •  REDO ${redoHistory.size}", color = Muted, fontSize = 9.sp)
         Column(horizontalAlignment = Alignment.End) {
             Text("ORBIT • PINCH ZOOM", color = Cyan, fontSize = 9.sp)
             Text(autoSaveStatus, color = if (autoSaveStatus == "Auto-saved") Cyan else Muted, fontSize = 9.sp)
