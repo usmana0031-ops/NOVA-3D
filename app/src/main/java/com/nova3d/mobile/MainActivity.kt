@@ -46,8 +46,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Nova3DApp() {
     var selected by remember { mutableStateOf("Studio") }
-    var modelUri by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val projectPrefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
+    var modelUri by remember { mutableStateOf<String?>(projectPrefs.getString("model_uri", null)) }
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let {
             runCatching {
@@ -56,6 +57,7 @@ private fun Nova3DApp() {
                 )
             }
             modelUri = it.toString()
+            projectPrefs.edit().putString("model_uri", it.toString()).apply()
             selected = "Studio"
         }
     }
@@ -131,13 +133,16 @@ private fun Nova3DApp() {
 @Composable
 private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
-    var x by remember { mutableFloatStateOf(0f) }
-    var y by remember { mutableFloatStateOf(0f) }
-    var z by remember { mutableFloatStateOf(0f) }
-    var rx by remember { mutableFloatStateOf(0f) }
-    var ry by remember { mutableFloatStateOf(0f) }
-    var rz by remember { mutableFloatStateOf(0f) }
-    var uniformScale by remember { mutableFloatStateOf(1f) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
+    var x by remember { mutableFloatStateOf(prefs.getFloat("x", 0f)) }
+    var y by remember { mutableFloatStateOf(prefs.getFloat("y", 0f)) }
+    var z by remember { mutableFloatStateOf(prefs.getFloat("z", 0f)) }
+    var rx by remember { mutableFloatStateOf(prefs.getFloat("rx", 0f)) }
+    var ry by remember { mutableFloatStateOf(prefs.getFloat("ry", 0f)) }
+    var rz by remember { mutableFloatStateOf(prefs.getFloat("rz", 0f)) }
+    var uniformScale by remember { mutableFloatStateOf(prefs.getFloat("scale", 1f)) }
+    var projectSaved by remember { mutableStateOf(false) }
 
     Text("3D WORKSPACE", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -220,10 +225,30 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
         }
     }
     Spacer(Modifier.height(10.dp))
-    Button(onClick = onImport, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
-        Icon(Icons.Default.FileOpen, null)
-        Spacer(Modifier.width(8.dp))
-        Text("Import 3D Model • GLB / glTF", fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onImport, modifier = Modifier.weight(1.25f).height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
+            Icon(Icons.Default.FileOpen, null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Import Model", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+        OutlinedButton(
+            onClick = {
+                prefs.edit()
+                    .putFloat("x", x).putFloat("y", y).putFloat("z", z)
+                    .putFloat("rx", rx).putFloat("ry", ry).putFloat("rz", rz)
+                    .putFloat("scale", uniformScale)
+                    .putString("model_uri", modelUri)
+                    .apply()
+                projectSaved = true
+            },
+            modifier = Modifier.weight(1f).height(48.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
+        ) {
+            Icon(Icons.Default.Save, null, modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(if (projectSaved) "Saved" else "Save Scene", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
     }
     Spacer(Modifier.height(10.dp))
     Text("SCENE OBJECT", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
