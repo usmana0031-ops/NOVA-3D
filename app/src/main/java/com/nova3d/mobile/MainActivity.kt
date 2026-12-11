@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sceneview.SceneView
+import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelInstance
 import io.github.sceneview.rememberModelLoader
 
@@ -137,12 +138,14 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
         Modifier.fillMaxWidth().height(310.dp).clip(RoundedCornerShape(22.dp))
             .background(Color(0xFF111827))
     ) {
-        val engineModelLoader = rememberModelLoader()
+        val engine = rememberEngine()
+        val engineModelLoader = rememberModelLoader(engine)
         val location = modelUri ?: "models/nova_starter.gltf"
         key(location) {
             val instance = rememberModelInstance(engineModelLoader, location)
             SceneView(
                 modifier = Modifier.fillMaxSize(),
+                engine = engine,
                 modelLoader = engineModelLoader
             ) {
                 instance?.let { ModelNode(modelInstance = it, scaleToUnits = 2.2f) }
@@ -189,7 +192,7 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
     Spacer(Modifier.height(7.dp))
     Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Cube, tint = Violet, contentDescription = null)
+            Icon(Icons.Default.ViewInAr, tint = Violet, contentDescription = null)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (modelUri == null) "NOVA Starter Scene" else "Imported 3D Asset", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
