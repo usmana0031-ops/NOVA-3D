@@ -127,6 +127,17 @@ internal data class ScenePrimitive(
     val visible: Boolean = true
 )
 
+/** Pure per-frame transform for editable rain/snow scene particles. */
+internal fun animateAtmospherePrimitive(obj: ScenePrimitive, frame: Int): ScenePrimitive {
+    if (obj.groupId != "atmosphere" ||
+        !(obj.name.startsWith("Rain drop") || obj.name.startsWith("Snow flake"))) return obj
+    val range = 6.0f
+    val minimumY = -0.65f
+    val offset = (obj.y - minimumY - frame.coerceAtLeast(0) * 0.035f)
+    val wrapped = ((offset % range) + range) % range
+    return obj.copy(y = minimumY + wrapped)
+}
+
 internal data class NovaKeyframe(
     val objectId: String, val frame: Int,
     val x: Float, val y: Float, val z: Float,
@@ -760,27 +771,39 @@ private fun Nova3DApp() {
                 ).padding(padding).padding(horizontal = 18.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text("NOVA", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
-                        Text("3D  /  CREATIVE STUDIO", color = Cyan, fontSize = 9.sp, letterSpacing = 2.sp)
-                    }
-                    Surface(shape = RoundedCornerShape(50), color = Violet.copy(alpha = .16f)) {
-                        Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.OfflineBolt, null, tint = Cyan, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("NATIVE 3D", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                if (selected != "Studio") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("NOVA", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
+                            Text("3D  /  CREATIVE STUDIO", color = Cyan, fontSize = 9.sp, letterSpacing = 2.sp)
+                        }
+                        Surface(shape = RoundedCornerShape(50), color = Violet.copy(alpha = .16f)) {
+                            Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.OfflineBolt, null, tint = Cyan, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("NATIVE 3D", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
 
                 when (selected) {
                     "Studio" -> key(activeProjectId) {
-                        StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null }, projectName = activeProjectName,
+                        StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null },
+                            onPreviewInFilament = { bytes ->
+                                previewScope.launch {
+                                    val previewFile = withContext(Dispatchers.IO) {
+                                        java.io.File(context.cacheDir, "nova_mesh_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
+                                    }
+                                    rigPreviewUri = Uri.fromFile(previewFile).toString()
+                                    selected = "Studio"
+                                }
+                            },
+                            projectName = activeProjectName,
                             onSaveProject = { snapshot ->
                                 persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
                             },
@@ -828,7 +851,15 @@ private fun Nova3DApp() {
                             }
                         })
                     "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; projectPrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
-                    "Mesh Lab" -> MeshWorkbenchScreen()
+                    "Mesh Lab" -> MeshWorkbenchScreen(onPreviewInFilament = { bytes ->
+                        previewScope.launch {
+                            val previewFile = withContext(Dispatchers.IO) {
+                                java.io.File(context.cacheDir, "nova_workbench_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
+                            }
+                            rigPreviewUri = Uri.fromFile(previewFile).toString()
+                            selected = "Studio"
+                        }
+                    })
                     "Advanced" -> AdvancedToolsScreen(loadSceneObjects(projectPrefs.getString("objects_json", null)), onPreviewInFilament = { bytes ->
                         previewScope.launch {
                             val previewFile = withContext(Dispatchers.IO) {
@@ -864,8 +895,10 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, onPreviewInFilament: (ByteArray) -> Unit, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
+    var workspacePanel by remember { mutableStateOf("Models") }
+    var showMoreTools by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     // Camera orbit home pose and user-saved view are stored per project.
@@ -905,6 +938,19 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     var projectSaved by remember { mutableStateOf(false) }
     var autoSaveStatus by remember { mutableStateOf("Auto-save ready") }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
+    var weatherFrame by remember { mutableIntStateOf(0) }
+    val hasAnimatedWeather = objects.any { it.name.startsWith("Rain drop") || it.name.startsWith("Snow flake") }
+    val hasGeneratedAtmosphere = objects.any { it.groupId == "atmosphere" }
+    val atmosphereIsNight = objects.any { it.name == "Moon" }
+    val atmosphereIsSunset = objects.any { it.name == "Sunset" }
+    LaunchedEffect(hasAnimatedWeather) {
+        if (hasAnimatedWeather) {
+            while (true) {
+                delay(80)
+                weatherFrame = (weatherFrame + 1) % 10000
+            }
+        }
+    }
     var animationFrames by remember { mutableStateOf(loadAnimationKeyframes(prefs.getString("animation_json", null))) }
     var cameraKeyframes by remember { mutableStateOf(loadCameraKeyframes(prefs.getString("camera_animation_json", null))) }
     var animationEasing by remember { mutableStateOf(prefs.getString("animation_easing", "Linear") ?: "Linear") }
@@ -1027,7 +1073,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     }
     LaunchedEffect(sceneRequestId) {
         if (sceneRequestId > 0) {
-            val generated = generateDirectorScene(scenePrompt)
+            val generated = generateNovaDirectorScene(scenePrompt)
             objects = objects + generated
             selectedObjectId = generated.lastOrNull()?.id
             selectedObjectIds = generated.map { it.id }.toSet()
@@ -1046,6 +1092,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     val transformSnapStep = 0.1f
     fun snapped(value: Float): Float = if (transformSnapEnabled) kotlin.math.round(value / transformSnapStep) * transformSnapStep else value
     var showRename by remember { mutableStateOf(false) }
+    var meshLabOpen by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf("") }
     val selectedObject = objects.firstOrNull { it.id == selectedObjectId }
     fun updateSelected(change: (ScenePrimitive) -> ScenePrimitive) {
@@ -1134,10 +1181,17 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     }
 
 
-    Text("PROJECT  /  $projectName", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("Scene Editor", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Surface(
+        color = Panel, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(projectName.uppercase(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("NOVA 3D  •  $autoSaveStatus", color = if (autoSaveStatus == "Auto-saved") Cyan else Muted, fontSize = 8.sp, maxLines = 1)
+            }
             IconButton(onClick = { undoScene() }, enabled = undoHistory.isNotEmpty()) {
                 Icon(Icons.Default.Undo, contentDescription = "Undo", tint = if (undoHistory.isNotEmpty()) Cyan else Muted)
             }
@@ -1146,21 +1200,13 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text("UNDO ${undoHistory.size}/40  •  REDO ${redoHistory.size}", color = Muted, fontSize = 9.sp)
-        Column(horizontalAlignment = Alignment.End) {
-            Text("ORBIT • PINCH ZOOM", color = Cyan, fontSize = 9.sp)
-            Text(autoSaveStatus, color = if (autoSaveStatus == "Auto-saved") Cyan else Muted, fontSize = 9.sp)
-        }
+    Row(Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("ORBIT • PINCH TO ZOOM", color = Muted, fontSize = 8.sp, modifier = Modifier.weight(1f))
+        Text(if (transformSnapEnabled) "SNAP 0.10" else "SNAP OFF", color = if (transformSnapEnabled) Cyan else Muted, fontSize = 9.sp)
+        Switch(checked = transformSnapEnabled, onCheckedChange = { transformSnapEnabled = it }, modifier = Modifier.height(30.dp))
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-        Text(if (transformSnapEnabled) "GRID SNAP  •  0.10" else "GRID SNAP OFF", color = if (transformSnapEnabled) Cyan else Muted, fontSize = 10.sp)
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = transformSnapEnabled, onCheckedChange = { transformSnapEnabled = it })
-    }
-    Spacer(Modifier.height(8.dp))
 
-    Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF111827))) {
+    Box(Modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF111827))) {
         val engine = rememberEngine()
         val engineModelLoader = rememberModelLoader(engine)
         val materialLoader = rememberMaterialLoader(engine)
@@ -1308,6 +1354,25 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
                     }
                 )
             ) {
+                if (hasGeneratedAtmosphere) {
+                    LightNode(
+                        type = LightManager.Type.POINT,
+                        intensity = when {
+                            atmosphereIsNight -> 3200f
+                            atmosphereIsSunset -> 6800f
+                            else -> 10500f
+                        },
+                        position = Position(-1.8f, 3.6f, 1.4f),
+                        apply = {
+                            when {
+                                atmosphereIsNight -> color(0.48f, 0.62f, 1f)
+                                atmosphereIsSunset -> color(1f, 0.48f, 0.24f)
+                                else -> color(1f, 0.94f, 0.82f)
+                            }
+                            falloff(12f)
+                        }
+                    )
+                }
                 if (lightEnabled) {
                     LightNode(
                         type = LightManager.Type.POINT,
@@ -1418,9 +1483,10 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
                     if (obj.visible) {
                         val isSelected = obj.id in selectedObjectIds
                         key(obj.id, isSelected) {
-                            val p = Position(obj.x, obj.y, obj.z)
-                            val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
-                            val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
+                            val renderedObject = animateAtmospherePrimitive(obj, weatherFrame)
+                            val p = Position(renderedObject.x, renderedObject.y, renderedObject.z)
+                            val r = Rotation(renderedObject.rotationX, renderedObject.rotation, renderedObject.rotationZ)
+                            val sc = Scale(renderedObject.scale * renderedObject.scaleX, renderedObject.scaleY * renderedObject.scale, renderedObject.scaleZ * renderedObject.scale)
                             val material = remember(engine, materialLoader, obj.colorHex, obj.metallic, obj.roughness, isSelected) {
                                 materialLoader.createColorInstance(novaDisplayColor(obj.colorHex, isSelected), metallic = obj.metallic.coerceIn(0f, 1f), roughness = obj.roughness.coerceIn(0.04f, 1f))
                             }
@@ -1538,23 +1604,98 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         }
     }
 
-    Spacer(Modifier.height(10.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        listOf("Move" to Icons.Default.OpenWith, "Rotate" to Icons.Default.Refresh, "Scale" to Icons.Default.AspectRatio).forEach { (name, icon) ->
+    Surface(color = Color(0xFF17191F), shape = RoundedCornerShape(7.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(String.format(java.util.Locale.US, "00:%02d  %02d f", timelineFrame / 30, timelineFrame), color = Color(0xFFD7D8DE), fontSize = 9.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = { undoScene() }, enabled = undoHistory.isNotEmpty(), modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.Undo, null, tint = if (undoHistory.isNotEmpty()) Color.White else Muted, modifier = Modifier.size(17.dp))
+                }
+                IconButton(onClick = { redoScene() }, enabled = redoHistory.isNotEmpty(), modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.Redo, null, tint = if (redoHistory.isNotEmpty()) Color.White else Muted, modifier = Modifier.size(17.dp))
+                }
+                IconButton(onClick = { animationPlaying = !animationPlaying }, modifier = Modifier.size(32.dp)) {
+                    Icon(if (animationPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(21.dp))
+                }
+                Text("4s", color = Color(0xFFD7D8DE), fontSize = 9.sp)
+            }
+            Slider(
+                value = timelineFrame.toFloat().coerceIn(0f, 120f),
+                onValueChange = { frame -> animationPlaying = false; timelineFrame = frame.toInt(); applyAnimationFrame(timelineFrame) },
+                valueRange = 0f..120f,
+                modifier = Modifier.fillMaxWidth().height(20.dp),
+                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Violet, inactiveTrackColor = Color(0xFF3A3C44))
+            )
+        }
+    }
+    Spacer(Modifier.height(5.dp))
+    Surface(color = Color(0xFF101116), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 3.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                Triple("Models", Icons.Default.ViewInAr, "Objects"),
+                Triple("Sky", Icons.Default.WbSunny, "Lighting"),
+                Triple("Camera", Icons.Default.Videocam, "Camera"),
+                Triple("Light", Icons.Default.Lightbulb, "Lighting"),
+                Triple("Media", Icons.Default.PhotoLibrary, "Files"),
+                Triple("Text", Icons.Default.TextFields, "Text")
+            ).forEach { (label, icon, panel) ->
+                val active = workspacePanel == panel
+                Surface(
+                    onClick = { workspacePanel = panel },
+                    color = if (active) Violet.copy(alpha = .24f) else Color.Transparent,
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.width(66.dp)
+                ) {
+                    Column(
+                        Modifier.padding(vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(icon, contentDescription = label, tint = if (active) Cyan else Color(0xFFD8D9DF), modifier = Modifier.size(23.dp))
+                        Text(label, color = if (active) Color.White else Color(0xFFD8D9DF), fontSize = 9.sp, maxLines = 1)
+                    }
+                }
+            }
             Surface(
-                modifier = Modifier.weight(1f),
-                onClick = { tool = name },
-                color = if (tool == name) Violet.copy(alpha = .24f) else Panel,
-                shape = RoundedCornerShape(11.dp)
+                onClick = { showMoreTools = !showMoreTools },
+                color = if (showMoreTools) Violet.copy(alpha = .24f) else Color.Transparent,
+                shape = RoundedCornerShape(9.dp),
+                modifier = Modifier.width(58.dp)
             ) {
-                Column(Modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, null, tint = if (tool == name) Cyan else Muted, modifier = Modifier.size(19.dp))
-                    Text(name, color = if (tool == name) Color.White else Muted, fontSize = 10.sp)
+                Column(Modifier.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(Icons.Default.Tune, null, tint = if (showMoreTools) Cyan else Color(0xFFD8D9DF), modifier = Modifier.size(23.dp))
+                    Text("More", color = Color(0xFFD8D9DF), fontSize = 9.sp)
                 }
             }
         }
     }
-    Spacer(Modifier.height(10.dp))
+    if (showMoreTools) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Transform", "Material", "Timeline").forEach { panel ->
+                FilterChip(
+                    selected = workspacePanel == panel,
+                    onClick = { workspacePanel = panel },
+                    label = { Text(panel, fontSize = 10.sp) }
+                )
+            }
+            Row(
+                Modifier.clip(RoundedCornerShape(9.dp)).background(Panel).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("Move" to Icons.Default.OpenWith, "Rotate" to Icons.Default.Refresh, "Scale" to Icons.Default.AspectRatio).forEach { (name, icon) ->
+                    IconButton(onClick = { tool = name }, modifier = Modifier.size(34.dp)) {
+                        Icon(icon, contentDescription = name, tint = if (tool == name) Cyan else Muted, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(7.dp))
+    if (workspacePanel == "Timeline") {
     Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1655,6 +1796,41 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             Text("Object and camera keyframes share one timeline. Imported GLB skeleton keyframe editing is not yet supported.", color = Muted, fontSize = 9.sp)
         }
     }
+    }
+    if (workspacePanel == "Camera") {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("CAMERA CONTROLS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("Front", "Back", "Left", "Right", "Top", "Iso").forEach { preset ->
+                        OutlinedButton(onClick = { applyCameraPreset(preset) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 5.dp)) {
+                            Text(preset, fontSize = 8.sp)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        savedCameraEyeX = cameraEyeX; savedCameraEyeY = cameraEyeY; savedCameraEyeZ = cameraEyeZ
+                        prefs.edit().putFloat("saved_camera_eye_x", savedCameraEyeX).putFloat("saved_camera_eye_y", savedCameraEyeY).putFloat("saved_camera_eye_z", savedCameraEyeZ).apply()
+                    }, modifier = Modifier.weight(1f)) { Text("Save View", fontSize = 10.sp) }
+                    OutlinedButton(onClick = {
+                        cameraEyeX = savedCameraEyeX; cameraEyeY = savedCameraEyeY; cameraEyeZ = savedCameraEyeZ
+                        cameraPresetVersion++
+                        prefs.edit().putFloat("camera_eye_x", cameraEyeX).putFloat("camera_eye_y", cameraEyeY).putFloat("camera_eye_z", cameraEyeZ).apply()
+                    }, modifier = Modifier.weight(1f)) { Text("Restore View", fontSize = 10.sp) }
+                }
+            }
+        }
+    }
+    if (workspacePanel == "Text") {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text("TEXT TOOLS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("3D text-object creation is not implemented yet. This button is reserved for the native text tool; no fake object will be added.", color = Muted, fontSize = 10.sp)
+            }
+        }
+    }
+    if (workspacePanel == "Lighting") {
     Spacer(Modifier.height(10.dp))
     Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
@@ -1688,6 +1864,50 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             Text("Three-point studio rig • key, fill and rim lights", color = Muted, fontSize = 9.sp)
         }
     }
+    }
+    if (workspacePanel == "Material") {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("MATERIAL EDITOR", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                if (selectedObject != null) {
+                    Text("${selectedObject.name}  •  applies to ${selectedObjectIds.size.coerceAtLeast(1)} selected object(s)", color = Color.White, fontSize = 11.sp)
+                    Text("BASE COLOR", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        NovaMaterialPalette.forEach { hex ->
+                            Surface(
+                                onClick = { updateSelectedMany { it.copy(colorHex = hex) } },
+                                color = novaColor(hex),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.size(27.dp),
+                                border = if (selectedObject.colorHex.equals(hex, ignoreCase = true)) androidx.compose.foundation.BorderStroke(2.dp, Color.White) else null
+                            ) {}
+                        }
+                    }
+                    Text(selectedObject.colorHex.uppercase(), color = Muted, fontSize = 9.sp)
+                    Text("PBR PRESETS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("Metal", "Plastic", "Matte", "Ceramic", "Rubber", "Glossy").forEach { preset ->
+                            OutlinedButton(
+                                onClick = { updateSelectedMany { applyMaterialPreset(it, preset) } },
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                            ) { Text(preset, fontSize = 9.sp, color = Cyan) }
+                        }
+                    }
+                    AxisSlider("Metallic", selectedObject.metallic, 0f, 1f) { value ->
+                        val delta = value - selectedObject.metallic
+                        updateSelectedMany { it.copy(metallic = (it.metallic + delta).coerceIn(0f, 1f)) }
+                    }
+                    AxisSlider("Roughness", selectedObject.roughness, 0.04f, 1f) { value ->
+                        val delta = value - selectedObject.roughness
+                        updateSelectedMany { it.copy(roughness = (it.roughness + delta).coerceIn(0.04f, 1f)) }
+                    }
+                } else {
+                    Text("Select an object in the viewport or Objects panel to edit its material.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+    if (workspacePanel == "Transform") {
     Spacer(Modifier.height(8.dp))
     Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
@@ -1700,36 +1920,6 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             }
             if (selectedObject != null) {
                 Text("Editing ${selectedObjectIds.size} selected object(s) • ${selectedObject.name} is the reference", color = Color.White, fontSize = 11.sp)
-                Text("MATERIAL COLOR", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NovaMaterialPalette.forEach { hex ->
-                        Surface(
-                            onClick = { updateSelectedMany { it.copy(colorHex = hex) } },
-                            color = novaColor(hex),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.size(27.dp),
-                            border = if (selectedObject.colorHex.equals(hex, ignoreCase = true)) androidx.compose.foundation.BorderStroke(2.dp, Color.White) else null
-                        ) {}
-                    }
-                }
-                Text(selectedObject.colorHex.uppercase() + "  •  applies to selected objects", color = Muted, fontSize = 9.sp)
-                Text("PBR MATERIAL PRESETS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("Metal", "Plastic", "Matte", "Ceramic", "Rubber", "Glossy").forEach { preset ->
-                        OutlinedButton(
-                            onClick = { updateSelectedMany { applyMaterialPreset(it, preset) } },
-                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
-                        ) { Text(preset, fontSize = 9.sp, color = Cyan) }
-                    }
-                }
-                AxisSlider("Metal", selectedObject.metallic, 0f, 1f) { value ->
-                    val delta = value - selectedObject.metallic
-                    updateSelectedMany { it.copy(metallic = (it.metallic + delta).coerceIn(0f, 1f)) }
-                }
-                AxisSlider("Rough", selectedObject.roughness, 0.04f, 1f) { value ->
-                    val delta = value - selectedObject.roughness
-                    updateSelectedMany { it.copy(roughness = (it.roughness + delta).coerceIn(0.04f, 1f)) }
-                }
                 when (tool) {
                     "Move" -> {
                         AxisSlider("X", selectedObject.x, -3f, 3f) { v -> val d=v-selectedObject.x; updateSelectedMany { it.copy(x=(it.x+d).coerceIn(-3f,3f)) } }
@@ -1755,6 +1945,8 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             }
         }
     }
+    }
+    if (workspacePanel == "Files") {
     Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = onImport, modifier = Modifier.weight(1.25f).height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
@@ -1874,6 +2066,8 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         Spacer(Modifier.width(7.dp))
         Text("Export Project File (.nova3d.json)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
+    }
+    if (workspacePanel == "Objects") {
     Spacer(Modifier.height(10.dp))
     if (importedModelRoot != null && importedModelRoot!!.nodes.isNotEmpty()) {
         Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1996,7 +2190,11 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             }, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(15.dp)); Text("Duplicate", fontSize = 10.sp)
             }
+            OutlinedButton(onClick = { meshLabOpen = true }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.Build, null, modifier = Modifier.size(15.dp)); Text("Mesh Lab", fontSize = 10.sp)
+            }
         }
+        NovaMeshLabPanel(selectedObject = selectedObject, visible = meshLabOpen, onClose = { meshLabOpen = false }, onPreviewInFilament = onPreviewInFilament)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = {
                 val targets = expandedSelection()
@@ -2063,6 +2261,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     }
     Spacer(Modifier.height(6.dp))
     Text("Tap any grouped object to select its entire group • Transform, reset and delete apply to the whole selected group", color = Muted, fontSize = 10.sp)
+    }
 }
 
 @Composable

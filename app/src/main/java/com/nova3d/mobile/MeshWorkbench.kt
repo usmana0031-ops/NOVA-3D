@@ -292,7 +292,7 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
 }
 
 @Composable
-fun MeshWorkbenchScreen() {
+fun MeshWorkbenchScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
     var mesh by remember { mutableStateOf(EditableMesh.cube()) }
     var selectedFace by remember { mutableIntStateOf(1) }
     var distance by remember { mutableFloatStateOf(0.25f) }
@@ -549,8 +549,16 @@ fun MeshWorkbenchScreen() {
                         .onFailure { message = "GLB export failed: ${it.message ?: "invalid mesh"}" }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Export editable mesh as GLB for Studio") }
-            Text("Mesh Lab → GLB → Studio / Assets → Filament viewport. Polygon topology, vertex positions and generated normals are preserved in the exported GLB.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.secondary)
+            ) { Text("Export editable mesh as GLB") }
+            OutlinedButton(
+                onClick = {
+                    runCatching { exportEditableMeshToGlb(mesh, "NOVA Mesh Lab") }
+                        .onSuccess { onPreviewInFilament(it); message = "Edited mesh sent to the native Filament Studio viewport." }
+                        .onFailure { message = "Viewport preview failed: ${it.message ?: "invalid mesh"}" }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Preview edited mesh in Studio") }
+            Text("Editable polygon topology is exported to GLB 2.0 and can be previewed in the native Filament viewport.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.secondary)
         } }
     }
 }
