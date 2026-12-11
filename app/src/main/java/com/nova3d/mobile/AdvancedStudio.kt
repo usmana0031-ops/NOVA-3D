@@ -353,7 +353,17 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
             Slider(value=exposure,onValueChange={exposure=it},valueRange=.1f..2.5f)
             Text("Ambient light: ${"%.2f".format(ambient)}")
             Slider(value=ambient,onValueChange={ambient=it},valueRange=.05f..1f)
-            Button(onClick={runCatching{renderNovaStill(objects,NovaRenderSettings(width,width,exposure,ambient))}.onSuccess{bitmap=it;status="Rendered ${objects.count{it.visible}} visible objects at ${width}×${width}."}.onFailure{status="Render failed: ${it.message}"},modifier=Modifier.fillMaxWidth()){Text("Render still image")}
+            Button(
+                onClick = {
+                    runCatching { renderNovaStill(objects, NovaRenderSettings(width, width, exposure, ambient)) }
+                        .onSuccess { rendered ->
+                            bitmap = rendered
+                            status = "Rendered ${objects.count { it.visible }} visible objects at ${width}×${width}."
+                        }
+                        .onFailure { error -> status = "Render failed: ${error.message}" }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Render still image") }
         }}
         bitmap?.let{Card{Column(Modifier.padding(8.dp)){androidx.compose.foundation.Image(it.asImageBitmap(),contentDescription="NOVA offline render",modifier=Modifier.fillMaxWidth().aspectRatio(1f));OutlinedButton(onClick={val out=ByteArrayOutputStream();it.compress(Bitmap.CompressFormat.PNG,100,out);pending=out.toByteArray();save.launch("nova_render.png")},modifier=Modifier.fillMaxWidth()){Text("Export PNG")}}}}
         Text(status,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
