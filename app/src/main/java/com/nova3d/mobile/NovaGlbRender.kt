@@ -127,20 +127,6 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
         val rz=z+qw*tz+(qx*ty-qy*tx)
         return Triple(rx+t.optDouble(0).toFloat(),ry+t.optDouble(1).toFloat(),rz+t.optDouble(2).toFloat())
     }
-    val parentByNode=mutableMapOf<Int,Int>()
-    for(parentIndex in 0 until nodes.length()) {
-        val children=nodes.getJSONObject(parentIndex).optJSONArray("children") ?: continue
-        for(childIndex in 0 until children.length()) parentByNode[children.getInt(childIndex)]=parentIndex
-    }
-    fun transformWorld(point:Triple<Float,Float,Float>,nodeIndex:Int,visiting:MutableSet<Int> = mutableSetOf()):Triple<Float,Float,Float> {
-        if(nodeIndex !in 0 until nodes.length()) return point
-        require(visiting.add(nodeIndex)) { "GLB node hierarchy contains a cycle." }
-        val parent=parentByNode[nodeIndex]
-        val parentPoint=if(parent==null) point else transformWorld(point,parent,visiting)
-        visiting.remove(nodeIndex)
-        return transformLocal(parentPoint,nodes.getJSONObject(nodeIndex))
-    }
-
     // Column-major 4x4 matrix helpers used by glTF node transforms and linear blend skinning.
     fun multiply4(a:FloatArray,b:FloatArray):FloatArray {
         val out=FloatArray(16)
