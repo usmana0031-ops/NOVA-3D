@@ -375,7 +375,12 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             Text(autoSaveStatus, color = if (autoSaveStatus == "Auto-saved") Cyan else Muted, fontSize = 9.sp)
         }
     }
-    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+        Text(if (transformSnapEnabled) "GRID SNAP  •  0.10" else "GRID SNAP OFF", color = if (transformSnapEnabled) Cyan else Muted, fontSize = 10.sp)
+        Spacer(Modifier.width(8.dp))
+        Switch(checked = transformSnapEnabled, onCheckedChange = { transformSnapEnabled = it })
+    }
+    Spacer(Modifier.height(8.dp))
 
     Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF111827))) {
         val engine = rememberEngine()
