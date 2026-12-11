@@ -87,6 +87,12 @@ fun UvTextureStudioScreen() {
     val context = LocalContext.current
     var pendingPng by remember { mutableStateOf<ByteArray?>(null) }
     var pendingJson by remember { mutableStateOf("") }
+    var importedUvGlb by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingUvGlb by remember { mutableStateOf<ByteArray?>(null) }
+    var uvScaleU by remember { mutableFloatStateOf(1f) }
+    var uvScaleV by remember { mutableFloatStateOf(1f) }
+    var uvOffsetU by remember { mutableFloatStateOf(0f) }
+    var uvOffsetV by remember { mutableFloatStateOf(0f) }
     val savePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri: Uri? ->
         if (uri != null) runCatching {
             context.contentResolver.openOutputStream(uri)?.use { it.write(pendingPng ?: error("No texture generated.")) } ?: error("Cannot open texture destination.")
@@ -96,6 +102,17 @@ fun UvTextureStudioScreen() {
         if (uri != null) runCatching {
             context.contentResolver.openOutputStream(uri)?.use { it.write(pendingJson.toByteArray()) } ?: error("Cannot open UV destination.")
         }.onSuccess { status = "UV layout JSON exported." }.onFailure { status = "UV export failed: ${it.message}" }
+    }
+    val openUvGlb = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot read selected GLB.")
+        }.onSuccess { importedUvGlb = it; status = "Imported GLB loaded for UV editing." }
+            .onFailure { status = "GLB import failed: ${it.message}" }
+    }
+    val saveUvGlb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")) { uri: Uri? ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(pendingUvGlb ?: error("No transformed GLB.")) } ?: error("Cannot open GLB destination.")
+        }.onSuccess { status = "UV-edited GLB exported." }.onFailure { status = "GLB export failed: ${it.message}" }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("NOVA UV / TEXTURE STUDIO", style=MaterialTheme.typography.titleLarge)
@@ -140,6 +157,33 @@ fun UvTextureStudioScreen() {
                 val out=ByteArrayOutputStream(); texture.compress(Bitmap.CompressFormat.PNG,100,out); pendingPng=out.toByteArray(); savePng.launch("nova_texture.png")
             },modifier=Modifier.fillMaxWidth()) { Text("Export texture PNG") }
             OutlinedButton(onClick={pendingJson=document.toJson();saveUv.launch("nova_uv_layout.json")},modifier=Modifier.fillMaxWidth()) { Text("Export UV layout JSON") }
+        } }
+        Card { Column(Modifier.padding(12.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("IMPORTED GLB UV EDITOR", style=MaterialTheme.typography.titleMedium)
+            Text(if(importedUvGlb==null) "Load a GLB to transform its actual TEXCOORD_0 data." else "Imported model loaded • UV edits affect supported mesh primitives.", style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick={openUvGlb.launch(arrayOf("model/gltf-binary","application/octet-stream"))},modifier=Modifier.fillMaxWidth()) { Text("Import GLB for UV editing") }
+            Text("U scale: ${"%.2f".format(uvScaleU)}×")
+            Slider(value=uvScaleU,onValueChange={uvScaleU=it},valueRange=.1f..4f)
+            Text("V scale: ${"%.2f".format(uvScaleV)}×")
+            Slider(value=uvScaleV,onValueChange={uvScaleV=it},valueRange=.1f..4f)
+            Text("U offset: ${"%.2f".format(uvOffsetU)}")
+            Slider(value=uvOffsetU,onValueChange={uvOffsetU=it},valueRange=-1f..1f)
+            Text("V offset: ${"%.2f".format(uvOffsetV)}")
+            Slider(value=uvOffsetV,onValueChange={uvOffsetV=it},valueRange=-1f..1f)
+            Button(
+                onClick={
+                    runCatching { transformGlbUv0(importedUvGlb ?: error("Import a GLB first."),uvScaleU,uvScaleV,uvOffsetU,uvOffsetV) }
+                        .onSuccess { pendingUvGlb=it; status="Imported mesh UV coordinates transformed. Export the edited GLB." }
+                        .onFailure { status="UV edit failed: ${it.message}" }
+                },
+                enabled=importedUvGlb!=null,
+                modifier=Modifier.fillMaxWidth()
+            ) { Text("Apply UV transform to imported model") }
+            OutlinedButton(
+                onClick={pendingUvGlb?.let{saveUvGlb.launch("nova_uv_edited.glb")} ?: run{status="Apply a UV transform before exporting."}},
+                enabled=pendingUvGlb!=null,
+                modifier=Modifier.fillMaxWidth()
+            ) { Text("Export UV-edited GLB") }
         } }
         Text(status,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
     }
