@@ -50,6 +50,20 @@ class EditableMeshTest {
         assertEquals(9,mesh.vertices.size)
         assertEquals(9,mesh.faces.size)
     }
+    @Test fun triangulationPreservesClosedTopology() {
+        val mesh = EditableMesh.cube().triangulateFace(1)
+        assertEquals(7, mesh.faces.size)
+        assertTrue(mesh.validate().isEmpty())
+        assertClosedManifold(mesh)
+        assertTrue(mesh.faces.filter { it.vertices.size == 3 }.size == 4)
+    }
+    @Test fun flippingNormalsReversesWindingWithoutBreakingTopology() {
+        val original = EditableMesh.cube()
+        val flipped = original.flipNormals()
+        assertEquals(original.faces.map { it.vertices.reversed() }, flipped.faces.map { it.vertices })
+        assertTrue(flipped.validate().isEmpty())
+        assertClosedManifold(flipped)
+    }
     @Test fun smoothingPreservesTopology() {
         val source=EditableMesh.cube()
         val smooth=source.smooth(2,.2f)
