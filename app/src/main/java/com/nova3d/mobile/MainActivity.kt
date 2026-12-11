@@ -1802,7 +1802,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 }
             })
         },
-        enabled = objects.any { it.visible },
+        enabled = modelUri != null || objects.any { it.visible },
         modifier = Modifier.fillMaxWidth().height(44.dp),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
