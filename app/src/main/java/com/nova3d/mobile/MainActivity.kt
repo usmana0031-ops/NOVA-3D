@@ -772,6 +772,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     var uniformScale by remember { mutableFloatStateOf(prefs.getFloat("scale", 1f)) }
     var lightEnabled by remember { mutableStateOf(prefs.getBoolean("light_enabled", false)) }
     var lightPower by remember { mutableFloatStateOf(prefs.getFloat("light_power", 12000f).coerceIn(1000f, 50000f)) }
+    var fillLightEnabled by remember { mutableStateOf(prefs.getBoolean("fill_light_enabled", true)) }
+    var rimLightEnabled by remember { mutableStateOf(prefs.getBoolean("rim_light_enabled", false)) }
     var projectSaved by remember { mutableStateOf(false) }
     var autoSaveStatus by remember { mutableStateOf("Auto-save ready") }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
@@ -1137,6 +1139,22 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                         apply = { color(1f, 0.88f, 0.72f); falloff(9f) }
                     )
                 }
+                if (fillLightEnabled) {
+                    LightNode(
+                        type = LightManager.Type.POINT,
+                        intensity = 6500f,
+                        position = Position(-2.4f, 1.2f, 1.6f),
+                        apply = { color(0.55f, 0.72f, 1f); falloff(8f) }
+                    )
+                }
+                if (rimLightEnabled) {
+                    LightNode(
+                        type = LightManager.Type.POINT,
+                        intensity = 9000f,
+                        position = Position(0.4f, 2.8f, -2.5f),
+                        apply = { color(0.68f, 0.48f, 1f); falloff(7f) }
+                    )
+                }
                 instance?.let {
                     ModelNode(
                         modelInstance = it,
@@ -1444,7 +1462,29 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 Text(if (lightEnabled) "Warm point light enabled" else "Default studio lighting", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
                 Switch(checked = lightEnabled, onCheckedChange = { lightEnabled = it })
             }
-            if (lightEnabled) AxisSlider("Power", lightPower, 1000f, 50000f) { lightPower = it }
+            if (lightEnabled) AxisSlider("Key power", lightPower, 1000f, 50000f) { lightPower = it }
+            Divider(color = Color(0xFF30394D))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Cool fill light", color = Color.White, fontSize = 11.sp)
+                    Text("Soft side illumination", color = Muted, fontSize = 9.sp)
+                }
+                Switch(checked = fillLightEnabled, onCheckedChange = {
+                    fillLightEnabled = it
+                    prefs.edit().putBoolean("fill_light_enabled", it).apply()
+                })
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Violet rim light", color = Color.White, fontSize = 11.sp)
+                    Text("Back-edge separation", color = Muted, fontSize = 9.sp)
+                }
+                Switch(checked = rimLightEnabled, onCheckedChange = {
+                    rimLightEnabled = it
+                    prefs.edit().putBoolean("rim_light_enabled", it).apply()
+                })
+            }
+            Text("Three-point studio rig • key, fill and rim lights", color = Muted, fontSize = 9.sp)
         }
     }
     Spacer(Modifier.height(8.dp))
