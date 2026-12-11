@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import org.json.JSONArray
@@ -577,6 +578,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             .putFloat("x", x).putFloat("y", y).putFloat("z", z)
             .putFloat("rx", rx).putFloat("ry", ry).putFloat("rz", rz)
             .putFloat("scale", uniformScale)
+            .putFloat("camera_eye_x", cameraEyeX).putFloat("camera_eye_y", cameraEyeY).putFloat("camera_eye_z", cameraEyeZ)
+            .putFloat("saved_camera_eye_x", savedCameraEyeX).putFloat("saved_camera_eye_y", savedCameraEyeY).putFloat("saved_camera_eye_z", savedCameraEyeZ)
             .putBoolean("light_enabled", lightEnabled)
             .putFloat("light_power", lightPower)
             .putString("model_uri", modelUri)
@@ -588,6 +591,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             put("x", x); put("y", y); put("z", z)
             put("rx", rx); put("ry", ry); put("rz", rz)
             put("scale", uniformScale)
+            put("camera_eye_x", cameraEyeX); put("camera_eye_y", cameraEyeY); put("camera_eye_z", cameraEyeZ)
+            put("saved_camera_eye_x", savedCameraEyeX); put("saved_camera_eye_y", savedCameraEyeY); put("saved_camera_eye_z", savedCameraEyeZ)
             put("light_enabled", lightEnabled)
             put("light_power", lightPower)
             put("model_uri", modelUri ?: "")
@@ -991,6 +996,45 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         }
                     }
                 }
+            }
+        }
+        // Preset views rebuild the orbit manipulator around the scene origin.
+        Surface(
+            Modifier.align(Alignment.BottomStart).padding(8.dp).fillMaxWidth(0.82f),
+            color = Color(0xDD090B13), shape = RoundedCornerShape(12.dp)
+        ) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                listOf("Home", "Front", "Back", "Left", "Right", "Top", "Iso").forEach { preset ->
+                    TextButton(
+                        onClick = { applyCameraPreset(preset) },
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+                    ) {
+                        Text(preset, color = if (preset == "Iso") Cyan else Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                TextButton(
+                    onClick = {
+                        val eye = cameraNode.worldPosition
+                        savedCameraEyeX = eye.x; savedCameraEyeY = eye.y; savedCameraEyeZ = eye.z
+                        prefs.edit().putFloat("saved_camera_eye_x", savedCameraEyeX)
+                            .putFloat("saved_camera_eye_y", savedCameraEyeY)
+                            .putFloat("saved_camera_eye_z", savedCameraEyeZ).apply()
+                    },
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+                ) { Text("Save", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                TextButton(
+                    onClick = {
+                        cameraEyeX = savedCameraEyeX; cameraEyeY = savedCameraEyeY; cameraEyeZ = savedCameraEyeZ
+                        cameraPresetVersion++
+                        prefs.edit().putFloat("camera_eye_x", cameraEyeX)
+                            .putFloat("camera_eye_y", cameraEyeY).putFloat("camera_eye_z", cameraEyeZ).apply()
+                    },
+                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+                ) { Text("Restore", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
             }
         }
     }
