@@ -81,7 +81,7 @@ internal data class ScenePrimitive(
     val visible: Boolean = true
 )
 
-private data class NovaKeyframe(
+internal data class NovaKeyframe(
     val objectId: String, val frame: Int,
     val x: Float, val y: Float, val z: Float,
     val rotationX: Float, val rotationY: Float, val rotationZ: Float,
@@ -99,7 +99,7 @@ private data class NovaKeyframe(
     }
 }
 
-private fun interpolateKeyframes(obj: ScenePrimitive, keys: List<NovaKeyframe>, frame: Int, easing: String = "Linear"): ScenePrimitive {
+internal fun interpolateKeyframes(obj: ScenePrimitive, keys: List<NovaKeyframe>, frame: Int, easing: String = "Linear"): ScenePrimitive {
     val sorted = keys.sortedBy { it.frame }
     val before = sorted.lastOrNull { it.frame <= frame }
     val after = sorted.firstOrNull { it.frame >= frame }
@@ -987,6 +987,24 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
         animationFrames = (animationFrames.filterNot { old -> captured.any { it.objectId == old.objectId && it.frame == old.frame } } + captured)
             .sortedWith(compareBy<NovaKeyframe> { it.frame }.thenBy { it.objectId })
         animationStatus = "Saved ${captured.size} object keyframe(s) at frame $timelineFrame."
+    }
+
+    // Real-time timeline playback: 30 FPS, advances one frame per tick and stops cleanly at frame 120.
+    LaunchedEffect(animationPlaying, animationFrames, animationEasing) {
+        if (animationPlaying && animationFrames.isNotEmpty()) {
+            while (animationPlaying) {
+                delay(33L)
+                if (timelineFrame >= 120) {
+                    animationPlaying = false
+                    timelineFrame = 0
+                    applyAnimationFrame(0)
+                    animationStatus = "Playback completed • returned to frame 0."
+                } else {
+                    timelineFrame = (timelineFrame + 1).coerceAtMost(120)
+                    applyAnimationFrame(timelineFrame)
+                }
+            }
+        }
     }
     // Use the geometric center of the full selection as the transform pivot.
     val selectedPivot = objects.filter { it.id in expandedSelection() }.takeIf { it.isNotEmpty() }?.let { group ->
