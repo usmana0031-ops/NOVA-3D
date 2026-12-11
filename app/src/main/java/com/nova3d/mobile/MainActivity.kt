@@ -702,7 +702,7 @@ private fun Nova3DApp() {
                 )
             }
             modelUri = selectedUri.toString()
-            projectPrefs.edit().putString("model_uri", selectedUri.toString()).apply()
+            projectPrefs.edit().putString("model_uri", selectedUri.toString()).putString("imported_node_edits", "[]").apply()
             selected = "Studio"
             if (permissionResult.isFailure) {
                 importWarning = "This file provider did not grant permanent access. The model may need to be imported again after restarting NOVA 3D."
@@ -815,7 +815,7 @@ private fun Nova3DApp() {
                                 openProject(nextProject)
                             }
                         })
-                    "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; projectPrefs.edit().remove("model_uri").apply() })
+                    "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; projectPrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
                     "Mesh Lab" -> MeshWorkbenchScreen()
                     else -> DirectorScreen(onGenerate = { prompt -> directorPrompt = prompt; directorRequestId++; selected = "Studio" })
                 }
@@ -986,6 +986,9 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     var importedAnimationLoop by remember { mutableStateOf(true) }
     var importedNodeRevision by remember { mutableIntStateOf(0) }
     var importedNodeEditsJson by remember { mutableStateOf(prefs.getString("imported_node_edits", "[]") ?: "[]") }
+    LaunchedEffect(modelUri, projectName) {
+        importedNodeEditsJson = prefs.getString("imported_node_edits", "[]") ?: "[]"
+    }
     fun persistImportedNodeEdits() {
         importedNodeEditsJson = serializeImportedModelNodeEdits(importedModelRoot)
         prefs.edit().putString("imported_node_edits", importedNodeEditsJson).apply()
