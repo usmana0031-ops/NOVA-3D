@@ -118,6 +118,40 @@ private fun Nova3DApp() {
         selected = "Studio"
     }
     var importWarning by remember { mutableStateOf<String?>(null) }
+    var projectIoMessage by remember { mutableStateOf<String?>(null) }
+    var pendingProjectExport by remember { mutableStateOf<String?>(null) }
+    val exportProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) {
+            val result = runCatching {
+                val output = context.contentResolver.openOutputStream(uri)
+                    ?: error("Android could not open the selected destination.")
+                output.use { it.write((pendingProjectExport ?: error("No project data to export.")).toByteArray(Charsets.UTF_8)) }
+            }
+            projectIoMessage = if (result.isSuccess) "Project file exported successfully." else "Export failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+        }
+        pendingProjectExport = null
+    }
+    val importProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        uri?.let { selectedUri ->
+            val result = runCatching {
+                val raw = context.contentResolver.openInputStream(selectedUri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Could not read the selected file.")
+                val document = JSONObject(raw)
+                require(document.optString("format") == "nova3d") { "This is not a NOVA 3D project file." }
+                val snapshot = document.optJSONObject("snapshot")?.toString()
+                    ?: error("Project snapshot is missing.")
+                val name = document.optString("project_name", "Imported Project").ifBlank { "Imported Project" }.take(48)
+                NovaProject(java.util.UUID.randomUUID().toString(), name, snapshot)
+            }
+            result.onSuccess { project ->
+                persistProjects(projects + project)
+                openProject(project)
+                projectIoMessage = "Project '${project.name}' imported successfully."
+            }.onFailure {
+                projectIoMessage = "Import failed: ${it.message ?: "invalid project file"}"
+            }
+        }
+    }
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { selectedUri ->
             val permissionResult = runCatching {
@@ -195,6 +229,16 @@ private fun Nova3DApp() {
                             onSaveProject = { snapshot ->
                                 persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
                             },
+                            onExportProject = { snapshot ->
+                                pendingProjectExport = JSONObject().apply {
+                                    put("format", "nova3d")
+                                    put("version", 1)
+                                    put("project_name", activeProjectName)
+                                    put("exported_at", System.currentTimeMillis())
+                                    put("snapshot", JSONObject(snapshot))
+                                }.toString(2)
+                                exportProject.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.nova3d.json")
+                            },
                             onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) })
                     }
                     "Projects" -> ProjectsScreen(projects, activeProjectId,
@@ -219,6 +263,15 @@ private fun Nova3DApp() {
                 }
             }
         }
+        if (projectIoMessage != null) {
+            AlertDialog(
+                onDismissRequest = { projectIoMessage = null },
+                title = { Text("NOVA 3D Project") },
+                text = { Text(projectIoMessage!!) },
+                confirmButton = { TextButton(onClick = { projectIoMessage = null }) { Text("OK") } },
+                containerColor = Panel
+            )
+        }
         if (importWarning != null) {
             AlertDialog(
                 onDismissRequest = { importWarning = null },
@@ -232,7 +285,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -760,6 +813,27 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             Spacer(Modifier.width(5.dp))
             Text(if (projectSaved) "Saved" else "Save Scene", fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
+    }
+    Spacer(Modifier.height(8.dp))
+    OutlinedButton(
+        onClick = {
+            val objectsJson = saveSceneObjects(objects)
+            val snapshot = JSONObject().apply {
+                put("x", x); put("y", y); put("z", z)
+                put("rx", rx); put("ry", ry); put("rz", rz)
+                put("scale", uniformScale)
+                put("model_uri", modelUri ?: "")
+                put("objects_json", objectsJson)
+            }.toString()
+            onExportProject(snapshot)
+        },
+        modifier = Modifier.fillMaxWidth().height(44.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
+    ) {
+        Icon(Icons.Default.FileUpload, null, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(7.dp))
+        Text("Export Project File (.nova3d.json)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
     Spacer(Modifier.height(10.dp))
     Text("SCENE HIERARCHY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
