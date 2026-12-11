@@ -59,7 +59,7 @@ private fun novaDisplayColor(hex: String, selected: Boolean): Color {
 
 private data class NovaProject(val id: String, val name: String, val snapshot: String = "", val updatedAt: Long = System.currentTimeMillis())
 
-private data class ScenePrimitive(
+internal data class ScenePrimitive(
     val id: String, val name: String, val type: String,
     val x: Float = 0f, val y: Float = 0f, val z: Float = 0f,
     val rotation: Float = 0f, val scale: Float = 1f, val groupId: String? = null,
@@ -239,7 +239,7 @@ private fun exportNovaPrimitivesToObj(objects: List<ScenePrimitive>): String {
     return out.toString()
 }
 
-private fun generateDirectorScene(prompt: String): List<ScenePrimitive> {
+internal fun generateDirectorScene(prompt: String): List<ScenePrimitive> {
     val text = prompt.lowercase()
     val result = mutableListOf<ScenePrimitive>()
     fun add(name: String, type: String, x: Float, y: Float, z: Float,
@@ -252,6 +252,58 @@ private fun generateDirectorScene(prompt: String): List<ScenePrimitive> {
         )
     }
     when {
+        listOf("robot", "android", "mech", "character", "person", "human").any(text::contains) -> {
+            // Offline articulated-style character assembled from editable NOVA primitives.
+            val accent = if (text.contains("red")) "#FF6677" else "#56D9E8"
+            add("Character Torso", "cube", 0f, 0.25f, 0f, 0.48f, 0.68f, 0.28f, "#53657F", 0.42f, 0.34f)
+            add("Character Head", "sphere", 0f, 0.92f, 0f, 0.34f, 0.38f, 0.32f, "#E8EDF7", 0.12f, 0.52f)
+            add("Character Visor", "cube", 0f, 0.96f, 0.275f, 0.42f, 0.12f, 0.035f, accent, 0.72f, 0.18f)
+            for (side in listOf(-1, 1)) {
+                val x = side * 0.38f
+                add(if (side < 0) "Left Shoulder" else "Right Shoulder", "sphere", x, 0.52f, 0f, 0.2f, 0.2f, 0.2f, accent, 0.38f, 0.3f)
+                add(if (side < 0) "Left Arm" else "Right Arm", "cylinder", x * 1.35f, 0.12f, 0f, 0.13f, 0.48f, 0.13f, "#929AAF", 0.55f, 0.3f)
+                add(if (side < 0) "Left Hand" else "Right Hand", "sphere", x * 1.45f, -0.18f, 0f, 0.15f, 0.15f, 0.15f, accent)
+                add(if (side < 0) "Left Leg" else "Right Leg", "cylinder", side * 0.17f, -0.48f, 0f, 0.16f, 0.5f, 0.16f, "#252B3B", 0.32f, 0.4f)
+                add(if (side < 0) "Left Boot" else "Right Boot", "cube", side * 0.17f, -0.78f, 0.08f, 0.2f, 0.12f, 0.32f, "#FFC66D", 0.55f, 0.26f)
+            }
+            add("Character Chest Core", "sphere", 0f, 0.3f, 0.29f, 0.12f, 0.12f, 0.08f, "#FFC66D", 0.8f, 0.18f)
+        }
+        listOf("space", "planet", "moon", "galaxy", "solar").any(text::contains) -> {
+            add("Space Display Base", "cylinder", 0f, -0.55f, 0f, 2.2f, 0.14f, 2.2f, "#252B3B", 0.68f, 0.22f)
+            add("Hero Planet", "sphere", 0f, 0.35f, 0f, 0.88f, 0.88f, 0.88f, "#53657F", 0.18f, 0.72f)
+            add("Planet Atmosphere", "sphere", 0f, 0.35f, 0f, 0.94f, 0.94f, 0.94f, "#56D9E8", 0.05f, 0.22f)
+            add("Orbit Ring", "cylinder", 0f, 0.35f, 0f, 1.42f, 0.035f, 1.42f, "#FFC66D", 0.8f, 0.2f)
+            for (i in 0..5) {
+                val angle = i * (Math.PI / 3.0)
+                val px = (1.65 * kotlin.math.cos(angle)).toFloat()
+                val pz = (1.65 * kotlin.math.sin(angle)).toFloat()
+                add("Orbit Moon ${i + 1}", "sphere", px, 0.35f + (i % 2) * 0.2f, pz, 0.12f + (i % 3) * 0.035f, 0.12f + (i % 3) * 0.035f, 0.12f + (i % 3) * 0.035f, if (i % 2 == 0) "#9274FF" else "#E8EDF7")
+            }
+            add("Distant Star Cluster", "sphere", -1.8f, 1.45f, -1.2f, 0.18f, 0.18f, 0.18f, "#FFC66D", 0.7f, 0.2f)
+        }
+        listOf("vehicle", "car", "truck", "race car", "automobile").any(text::contains) -> {
+            val bodyColor = if (text.contains("blue")) "#56D9E8" else if (text.contains("red")) "#FF6677" else "#9274FF"
+            add("Vehicle Chassis", "cube", 0f, -0.02f, 0f, 1.9f, 0.32f, 0.78f, bodyColor, 0.62f, 0.24f)
+            add("Vehicle Cabin", "cube", -0.12f, 0.34f, 0f, 0.92f, 0.48f, 0.68f, "#53657F", 0.38f, 0.2f)
+            add("Front Windscreen", "cube", 0.36f, 0.4f, 0f, 0.06f, 0.3f, 0.55f, "#56D9E8", 0.12f, 0.12f)
+            for (side in listOf(-1, 1)) for (axle in listOf(-0.62f, 0.62f)) {
+                add(if (side < 0) "Near Wheel" else "Far Wheel", "cylinder", axle, -0.28f, side * 0.42f, 0.22f, 0.14f, 0.22f, "#090B13", 0.18f, 0.68f)
+                add("Wheel Hub", "cylinder", axle, -0.28f, side * 0.43f, 0.1f, 0.15f, 0.1f, "#FFC66D", 0.82f, 0.2f)
+            }
+            add("Front Headlight L", "sphere", 0.98f, 0.02f, -0.23f, 0.08f, 0.08f, 0.08f, "#FFC66D", 0.35f, 0.2f)
+            add("Front Headlight R", "sphere", 0.98f, 0.02f, 0.23f, 0.08f, 0.08f, 0.08f, "#FFC66D", 0.35f, 0.2f)
+        }
+        listOf("house", "home", "cottage", "building house").any(text::contains) -> {
+            add("House Foundation", "cube", 0f, -0.12f, 0f, 1.7f, 0.22f, 1.35f, "#53657F")
+            add("House Walls", "cube", 0f, 0.48f, 0f, 1.5f, 1.05f, 1.2f, "#E8EDF7", 0.05f, 0.72f)
+            add("Roof", "cone", 0f, 1.32f, 0f, 1.08f, 0.72f, 1.08f, "#FF6677", 0.18f, 0.48f)
+            add("Front Door", "cube", 0f, 0.25f, 0.62f, 0.32f, 0.62f, 0.06f, "#9274FF")
+            for (side in listOf(-1, 1)) {
+                add("Front Window", "cube", side * 0.48f, 0.62f, 0.625f, 0.3f, 0.3f, 0.045f, "#56D9E8", 0.18f, 0.18f)
+            }
+            add("Chimney", "cube", 0.48f, 1.48f, -0.28f, 0.18f, 0.62f, 0.18f, "#929AAF")
+            add("Path", "cube", 0f, -0.48f, 1.1f, 0.36f, 0.06f, 0.8f, "#929AAF")
+        }
         listOf("city", "cityscape", "skyscraper", "buildings").any(text::contains) -> {
             add("City Ground", "cube", 0f, -0.58f, 0f, 4.8f, 0.12f, 4.8f, "#252B3B")
             val palette = listOf("#53657F", "#53657F", "#9274FF", "#56D9E8", "#252B3B")
