@@ -1027,7 +1027,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     }
     LaunchedEffect(sceneRequestId) {
         if (sceneRequestId > 0) {
-            val generated = generateDirectorScene(scenePrompt)
+            val generated = generateNovaDirectorScene(scenePrompt)
             objects = objects + generated
             selectedObjectId = generated.lastOrNull()?.id
             selectedObjectIds = generated.map { it.id }.toSet()
@@ -1046,6 +1046,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     val transformSnapStep = 0.1f
     fun snapped(value: Float): Float = if (transformSnapEnabled) kotlin.math.round(value / transformSnapStep) * transformSnapStep else value
     var showRename by remember { mutableStateOf(false) }
+    var meshLabOpen by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf("") }
     val selectedObject = objects.firstOrNull { it.id == selectedObjectId }
     fun updateSelected(change: (ScenePrimitive) -> ScenePrimitive) {
@@ -1996,7 +1997,11 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             }, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(15.dp)); Text("Duplicate", fontSize = 10.sp)
             }
+            OutlinedButton(onClick = { meshLabOpen = true }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.Build, null, modifier = Modifier.size(15.dp)); Text("Mesh Lab", fontSize = 10.sp)
+            }
         }
+        NovaMeshLabPanel(selectedObject = selectedObject, visible = meshLabOpen, onClose = { meshLabOpen = false })
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = {
                 val targets = expandedSelection()
