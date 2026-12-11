@@ -64,7 +64,8 @@ private data class ScenePrimitive(
     val scaleX: Float = 1f, val scaleY: Float = 1f, val scaleZ: Float = 1f,
     val colorHex: String = "#56D9E8",
     val metallic: Float = 0.12f,
-    val roughness: Float = 0.48f
+    val roughness: Float = 0.48f,
+    val visible: Boolean = true
 )
 
 private data class NovaKeyframe(
@@ -779,26 +780,21 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         apply = { name = "nova_gizmo_z"; isEditable = true })
                 }
                 objects.forEach { obj ->
-                    val isSelected = obj.id in selectedObjectIds
-                    key(obj.id, isSelected) {
-                        val p = Position(obj.x, obj.y, obj.z)
-                        val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
-                        val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
-                        val material = remember(engine, materialLoader, obj.colorHex, obj.metallic, obj.roughness, isSelected) {
-                            materialLoader.createColorInstance(novaDisplayColor(obj.colorHex, isSelected), metallic = obj.metallic.coerceIn(0f, 1f), roughness = obj.roughness.coerceIn(0.04f, 1f))
-                        }
-                        if (obj.type == "sphere") {
-                            SphereNode(
-                                position = p, rotation = r, scale = sc,
-                                materialInstance = material,
-                                apply = { name = obj.id }
-                            )
-                        } else {
-                            CubeNode(
-                                position = p, rotation = r, scale = sc,
-                                materialInstance = material,
-                                apply = { name = obj.id }
-                            )
+                    if (obj.visible) {
+                        val isSelected = obj.id in selectedObjectIds
+                        key(obj.id, isSelected) {
+                            val p = Position(obj.x, obj.y, obj.z)
+                            val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
+                            val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
+                            val material = remember(engine, materialLoader, obj.colorHex, obj.metallic, obj.roughness, isSelected) {
+                                materialLoader.createColorInstance(novaDisplayColor(obj.colorHex, isSelected), metallic = obj.metallic.coerceIn(0f, 1f), roughness = obj.roughness.coerceIn(0.04f, 1f))
+                            }
+                            when (obj.type) {
+                                "sphere" -> SphereNode(position = p, rotation = r, scale = sc, materialInstance = material, apply = { name = obj.id })
+                                "cylinder" -> CylinderNode(radius = 0.5f, height = 1f, position = p, rotation = r, scale = sc, materialInstance = material, apply = { name = obj.id })
+                                "cone" -> ConeNode(radius = 0.5f, height = 1f, position = p, rotation = r, scale = sc, materialInstance = material, apply = { name = obj.id })
+                                else -> CubeNode(position = p, rotation = r, scale = sc, materialInstance = material, apply = { name = obj.id })
+                            }
                         }
                     }
                 }
@@ -1082,6 +1078,15 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         }
     }
 
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Button(onClick = { objects = objects + ScenePrimitive(java.util.UUID.randomUUID().toString(), "Cylinder ${objects.count { it.type == "cylinder" } + 1}", "cylinder", x = (objects.size % 3 - 1) * 0.55f) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel)) {
+            Icon(Icons.Default.Circle, null); Spacer(Modifier.width(4.dp)); Text("Add Cylinder", fontSize = 10.sp)
+        }
+        Button(onClick = { objects = objects + ScenePrimitive(java.util.UUID.randomUUID().toString(), "Cone ${objects.count { it.type == "cone" } + 1}", "cone", x = (objects.size % 3 - 1) * 0.55f) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel)) {
+            Icon(Icons.Default.ChangeHistory, null); Spacer(Modifier.width(4.dp)); Text("Add Cone", fontSize = 10.sp)
+        }
+    }
+
     if (selectedObject != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = { renameValue = selectedObject.name; showRename = true }, modifier = Modifier.weight(1f)) {
@@ -1148,8 +1153,11 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 val isSelected = obj.id in selectedObjectIds
                 Surface(onClick = { toggleObjectSelection(obj.id) }, color = if (isSelected) Violet.copy(alpha=.22f) else Color.Transparent, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (isSelected) Icons.Default.CheckCircle else if (obj.type == "sphere") Icons.Default.Circle else Icons.Default.ViewInAr, tint = if (isSelected) Cyan else Muted, modifier = Modifier.size(18.dp), contentDescription = null)
-                        Spacer(Modifier.width(8.dp)); Text(obj.name, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f)); if (obj.groupId != null) Text("GROUP", color = Cyan, fontSize = 8.sp); Text(obj.type.uppercase(), color = Muted, fontSize = 9.sp)
+                        Icon(if (isSelected) Icons.Default.CheckCircle else when (obj.type) { "sphere" -> Icons.Default.Circle; "cylinder" -> Icons.Default.Cylinder; "cone" -> Icons.Default.ChangeHistory; else -> Icons.Default.ViewInAr }, tint = if (isSelected) Cyan else Muted, modifier = Modifier.size(18.dp), contentDescription = null)
+                        Spacer(Modifier.width(8.dp)); Text(obj.name, color = if (obj.visible) Color.White else Muted, fontSize = 11.sp, modifier = Modifier.weight(1f)); if (!obj.visible) Text("HIDDEN", color = Color(0xFFFFC66D), fontSize = 8.sp); if (obj.groupId != null) Text("GROUP", color = Cyan, fontSize = 8.sp); Text(obj.type.uppercase(), color = Muted, fontSize = 9.sp)
+                        IconButton(onClick = { objects = objects.map { item -> if (item.id == obj.id) item.copy(visible = !item.visible) else item } }, modifier = Modifier.size(30.dp)) {
+                            Icon(if (obj.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff, contentDescription = if (obj.visible) "Hide object" else "Show object", tint = if (obj.visible) Cyan else Muted, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
@@ -1211,7 +1219,8 @@ private fun loadSceneObjects(raw: String?): List<ScenePrimitive> = runCatching {
                 o.optDouble("scaleX",1.0).toFloat(), o.optDouble("scaleY",1.0).toFloat(), o.optDouble("scaleZ",1.0).toFloat(),
                 o.optString("colorHex", "#56D9E8").takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) } ?: "#56D9E8",
                 o.optDouble("metallic", 0.12).toFloat().coerceIn(0f, 1f),
-                o.optDouble("roughness", 0.48).toFloat().coerceIn(0.04f, 1f))
+                o.optDouble("roughness", 0.48).toFloat().coerceIn(0.04f, 1f),
+                o.optBoolean("visible", true))
         }
     }
 }.getOrDefault(emptyList())
@@ -1223,7 +1232,7 @@ private fun saveSceneObjects(objects: List<ScenePrimitive>): String = JSONArray(
         put("rotationX",obj.rotationX); put("rotationZ",obj.rotationZ)
         put("scaleX",obj.scaleX); put("scaleY",obj.scaleY); put("scaleZ",obj.scaleZ)
         put("colorHex",obj.colorHex)
-        put("metallic",obj.metallic); put("roughness",obj.roughness)
+        put("metallic",obj.metallic); put("roughness",obj.roughness); put("visible",obj.visible)
     }) }
 }.toString()
 
