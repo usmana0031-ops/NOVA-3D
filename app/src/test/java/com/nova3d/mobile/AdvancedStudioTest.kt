@@ -284,4 +284,26 @@ class AdvancedStudioTest {
         assertTrue(rig.validate().any { it.contains("exactly one root") })
     }
 
+    @Test fun importedGlbRigExportsBoneRotationAnimationTracks() {
+        val rig = NovaRigDocument.humanoid().copy(weights=mapOf(0 to listOf(NovaInfluence("root",1f))))
+        val keys = listOf(NovaRigKeyframe("arm_l",0,0f),NovaRigKeyframe("arm_l",30,90f))
+        val animated = attachNovaRigToGlb(fixtureGlb("animated-skin"),rig,keys)
+        val json = mergedJson(animated)
+        val animation = json.getJSONArray("animations").getJSONObject(0)
+        assertEquals("NOVA Rig Animation",animation.getString("name"))
+        assertEquals(1,animation.getJSONArray("channels").length())
+        assertEquals("rotation",animation.getJSONArray("channels").getJSONObject(0).getJSONObject("target").getString("path"))
+        assertEquals("LINEAR",animation.getJSONArray("samplers").getJSONObject(0).getString("interpolation"))
+        val inputAccessor=animation.getJSONArray("samplers").getJSONObject(0).getInt("input")
+        val outputAccessor=animation.getJSONArray("samplers").getJSONObject(0).getInt("output")
+        assertEquals(2,json.getJSONArray("accessors").getJSONObject(inputAccessor).getInt("count"))
+        assertEquals("VEC4",json.getJSONArray("accessors").getJSONObject(outputAccessor).getString("type"))
+    }
+
+    @Test fun importedGlbRigRejectsDuplicateBoneKeyframeTimes() {
+        val rig = NovaRigDocument.humanoid().copy(weights=mapOf(0 to listOf(NovaInfluence("root",1f))))
+        val keys = listOf(NovaRigKeyframe("arm_l",10,0f),NovaRigKeyframe("arm_l",10,45f))
+        assertTrue(runCatching { attachNovaRigToGlb(fixtureGlb("duplicate-keys"),rig,keys) }.isFailure)
+    }
+
 }
