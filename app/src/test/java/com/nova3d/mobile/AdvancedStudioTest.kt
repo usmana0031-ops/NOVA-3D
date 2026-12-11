@@ -344,7 +344,7 @@ class AdvancedStudioTest {
 
     @Test fun rigPosePreviewAccumulatesParentAndChildRotations() {
         val bones=listOf(
-            NovaBone("root","Root",null,0f,0f,90f),
+            NovaBone("root","Root",null,0f,0f,0f,90f),
             NovaBone("child","Child","root",1f,0f,0f),
             NovaBone("hand","Hand","child",1f,0f,0f)
         )
