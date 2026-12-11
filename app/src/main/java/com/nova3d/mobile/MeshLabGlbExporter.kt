@@ -64,7 +64,7 @@ internal fun exportEditableMeshToGlb(mesh: EditableMesh, meshName: String = "NOV
                 .put("attributes", JSONObject().put("POSITION", 0).put("NORMAL", 1))
                 .put("indices", 2)
                 .put("mode", 4)
-        )))
+        ))))
         .put("buffers", JSONArray().put(JSONObject().put("byteLength", binaryLength)))
         .put("bufferViews", JSONArray()
             .put(JSONObject().put("buffer", 0).put("byteOffset", 0).put("byteLength", positionBytes).put("target", 34962))
