@@ -2,16 +2,24 @@
 
 NOVA 3D is a native Android 3D creation and animation studio.
 
-## Product direction
+## Implemented foundation
 - Native Kotlin + Jetpack Compose Android application (no WebView wrapper).
-- Offline-first project workflow.
-- 3D scene viewport and object manipulation.
-- Character rigging, animation timeline, keyframes, and asset import.
-- AI Director designed with free-first model selection; cloud/paid providers remain opt-in.
-- Export pipeline for rendered animation and video.
+- SceneView + Google Filament native rendering integration.
+- Procedural GLTF starter scene embedded in app assets.
+- Orbit / zoom / pan camera gestures provided by the 3D viewport.
+- Android document picker for importing GLB / glTF assets.
+- GitHub Actions workflow configured to build a debug APK.
 
-## Current status
-This repository is being initialized. The first milestone establishes the native Android app shell and CI build. The 3D rendering engine, editing tools, AI integrations, and export pipeline are separate implementation milestones and are not yet complete.
+## Product roadmap
+- Object selection and transform gizmos (move / rotate / scale).
+- Scene hierarchy and project save/load.
+- Character rigging, animation timeline, keyframes and motion tools.
+- Materials, lighting, camera presets and render/export pipeline.
+- AI Director with free-first model selection; cloud/paid providers remain opt-in.
+
+## Current verification
+- Source files and embedded GLTF JSON/binary lengths have been checked.
+- Android CI build has not yet been observed or verified; do not treat the APK as release-ready until the workflow completes successfully.
 
 ## Build
-GitHub Actions builds the debug APK on pushes and pull requests. The app uses Android Gradle Plugin, Kotlin, and Jetpack Compose.
+The project uses Kotlin, Jetpack Compose, Android Gradle Plugin 8.9.1, JDK 17, and SceneView 4.18.0. GitHub Actions runs `gradle assembleDebug` on pushes and pull requests.
