@@ -50,10 +50,16 @@ private fun parseNovaRigGlb(bytes: ByteArray): NovaRigGlb {
     return NovaRigGlb(json ?: error("GLB JSON chunk is missing."), binary)
 }
 
-internal fun attachNovaRigToGlb(glbBytes: ByteArray, rig: NovaRigDocument): ByteArray {
+internal fun attachNovaRigToGlb(glbBytes: ByteArray, rig: NovaRigDocument, keyframes: List<NovaRigKeyframe> = emptyList()): ByteArray {
     val errors = rig.validate()
     require(errors.isEmpty()) { errors.joinToString() }
     require(rig.bones.isNotEmpty()) { "Rig must contain at least one bone." }
+    require(keyframes.all { it.boneId in rig.bones.map { bone -> bone.id } && it.frame >= 0 && it.rotation.isFinite() }) {
+        "Rig animation contains an invalid bone, frame or rotation."
+    }
+    require(keyframes.groupBy { it.boneId }.values.all { keys -> keys.map { it.frame }.distinct().size == keys.size }) {
+        "A bone can have only one keyframe per frame."
+    }
     val parsed = parseNovaRigGlb(glbBytes)
     val json = parsed.json
     val meshes = json.optJSONArray("meshes") ?: error("GLB has no meshes.")
@@ -93,10 +99,12 @@ internal fun attachNovaRigToGlb(glbBytes: ByteArray, rig: NovaRigDocument): Byte
         output.write(bytes)
         return offset to bytes.size
     }
-    fun addView(bytes: ByteArray): Int {
+    fun addView(bytes: ByteArray, target: Int? = 34962): Int {
         val (offset, length) = appendAligned(bytes)
         val index = views.length()
-        views.put(JSONObject().put("buffer", 0).put("byteOffset", offset).put("byteLength", length).put("target", 34962))
+        val view = JSONObject().put("buffer", 0).put("byteOffset", offset).put("byteLength", length)
+        if (target != null) view.put("target", target)
+        views.put(view)
         return index
     }
     fun addAccessor(viewIndex: Int, componentType: Int, count: Int, type: String): Int {
@@ -182,6 +190,33 @@ internal fun attachNovaRigToGlb(glbBytes: ByteArray, rig: NovaRigDocument): Byte
         .put("inverseBindMatrices", inverseAccessor))
     json.put("skins", skins)
     meshNodes.forEach { nodes.getJSONObject(it).put("skin", skinIndex) }
+
+    if (keyframes.isNotEmpty()) {
+        val animations = json.optJSONArray("animations") ?: JSONArray()
+        val samplers = JSONArray()
+        val channels = JSONArray()
+        keyframes.groupBy { it.boneId }.forEach { (boneId, track) ->
+            val ordered = track.sortedBy { it.frame }
+            val timeBuffer = ByteBuffer.allocate(ordered.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            val rotationBuffer = ByteBuffer.allocate(ordered.size * 16).order(ByteOrder.LITTLE_ENDIAN)
+            ordered.forEach { key ->
+                timeBuffer.putFloat(key.frame / 30f)
+                val half = Math.toRadians(key.rotation.toDouble()) / 2.0
+                rotationBuffer.putFloat(0f).putFloat(0f).putFloat(sin(half).toFloat()).putFloat(cos(half).toFloat())
+            }
+            val inputView = addView(timeBuffer.array(), null)
+            val outputView = addView(rotationBuffer.array(), null)
+            val inputAccessor = addAccessor(inputView, 5126, ordered.size, "SCALAR")
+            val outputAccessor = addAccessor(outputView, 5126, ordered.size, "VEC4")
+            val samplerIndex = samplers.length()
+            samplers.put(JSONObject().put("input", inputAccessor).put("output", outputAccessor).put("interpolation", "LINEAR"))
+            channels.put(JSONObject()
+                .put("sampler", samplerIndex)
+                .put("target", JSONObject().put("node", boneNodeStart + boneIndexById.getValue(boneId)).put("path", "rotation")))
+        }
+        animations.put(JSONObject().put("name", "NOVA Rig Animation").put("samplers", samplers).put("channels", channels))
+        json.put("animations", animations)
+    }
     buffers.getJSONObject(0).put("byteLength", output.size())
     json.put("nodes", nodes).put("scenes", scenes).put("accessors", accessors).put("bufferViews", views).put("buffers", buffers)
     val raw = json.toString().toByteArray(Charsets.UTF_8)
