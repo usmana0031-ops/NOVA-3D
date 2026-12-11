@@ -780,7 +780,7 @@ private fun Nova3DApp() {
 
                 when (selected) {
                     "Studio" -> key(activeProjectId) {
-                        StudioScreen(modelUri = modelUri, projectName = activeProjectName,
+                        StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null }, projectName = activeProjectName,
                             onSaveProject = { snapshot ->
                                 persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
                             },
@@ -864,7 +864,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -1454,7 +1454,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
             Surface(Modifier.align(Alignment.TopEnd).padding(10.dp), color = Color(0xDD171D2B), shape = RoundedCornerShape(10.dp)) {
                 Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp), horizontalAlignment = Alignment.End) {
                     Text("RIG PREVIEW IN FILAMENT", color = Cyan, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { rigPreviewUri = null }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                    TextButton(onClick = onClearRigPreview, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                         Text("Restore source model", color = Color.White, fontSize = 9.sp)
                     }
                 }
