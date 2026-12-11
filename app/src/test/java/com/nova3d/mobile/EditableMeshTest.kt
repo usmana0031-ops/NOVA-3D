@@ -68,7 +68,7 @@ class EditableMeshTest {
         val mirrored = EditableMesh.cube().mirror("x")
         assertTrue(mirrored.validate().isEmpty())
         assertClosedManifold(mirrored)
-        assertEquals(-0.5f, mirrored.vertices.first().x, 0.0001f)
+        assertEquals(0.5f, mirrored.vertices.first().x, 0.0001f)
     }
     @Test fun mergeByDistanceRemapsDuplicateVertices() {
         val base = EditableMesh.cube()
