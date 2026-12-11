@@ -22,6 +22,10 @@ NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose a
 - 30 FPS, 120-frame (4-second) transform keyframe timeline for NOVA-created primitives, with linear interpolation, play, pause, stop, clear, clickable frame markers, per-frame key deletion and project persistence.
 - GitHub Actions debug APK build and artifact upload.
 
+## Additional offline mesh operations
+
+Mesh Lab also includes axis-based mesh reflection (X/Y/Z) with face-winding correction and merge-by-distance cleanup for coincident vertices. These operations use the same validated mesh history and can be undone. Automated tests cover reflected closed topology, duplicate-vertex remapping, and polygon triangulation.
+
 ## Mesh Lab (new offline modelling kernel)
 
 - Polygon mesh data model with vertex/face topology validation.
