@@ -321,3 +321,20 @@ fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
         Text(status,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
     }
 }
+
+@Composable
+fun AdvancedToolsScreen(objects: List<ScenePrimitive>) {
+    var active by remember { mutableStateOf("UV / Texture") }
+    Column(Modifier.fillMaxSize()) {
+        ScrollableTabRow(selectedTabIndex=listOf("UV / Texture","Rigging","Render").indexOf(active).coerceAtLeast(0)) {
+            listOf("UV / Texture","Rigging","Render").forEach { tab ->
+                Tab(selected=active==tab,onClick={active=tab},text={Text(tab,fontSize=12.sp)})
+            }
+        }
+        when(active) {
+            "UV / Texture" -> UvTextureStudioScreen()
+            "Rigging" -> AdvancedRiggingScreen()
+            else -> NovaRenderStudioScreen(objects)
+        }
+    }
+}
