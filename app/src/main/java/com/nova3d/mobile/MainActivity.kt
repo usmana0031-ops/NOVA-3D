@@ -69,6 +69,47 @@ internal fun applyMaterialPreset(obj: ScenePrimitive, preset: String): ScenePrim
     else -> obj
 }
 
+private fun serializeImportedModelNodeEdits(root: SceneModelNode?): String = JSONArray().apply {
+    root?.nodes?.forEachIndexed { index, node ->
+        put(JSONObject().apply {
+            put("index", index)
+            put("name", node.name ?: "")
+            put("visible", node.isVisible)
+            put("px", node.position.x); put("py", node.position.y); put("pz", node.position.z)
+            put("rx", node.rotation.x); put("ry", node.rotation.y); put("rz", node.rotation.z)
+            put("sx", node.scale.x); put("sy", node.scale.y); put("sz", node.scale.z)
+        })
+    }
+}.toString()
+
+private fun restoreImportedModelNodeEdits(root: SceneModelNode?, raw: String?) {
+    if (root == null || raw.isNullOrBlank()) return
+    val entries = runCatching { JSONArray(raw) }.getOrNull() ?: return
+    for (entryIndex in 0 until entries.length()) {
+        val item = entries.optJSONObject(entryIndex) ?: continue
+        val nodeIndex = item.optInt("index", -1)
+        val node = root.nodes.getOrNull(nodeIndex) ?: continue
+        val expectedName = item.optString("name")
+        if (expectedName.isNotBlank() && node.name != expectedName) continue
+        node.isVisible = item.optBoolean("visible", true)
+        node.position = Position(
+            item.optDouble("px", node.position.x.toDouble()).toFloat(),
+            item.optDouble("py", node.position.y.toDouble()).toFloat(),
+            item.optDouble("pz", node.position.z.toDouble()).toFloat()
+        )
+        node.rotation = Rotation(
+            item.optDouble("rx", node.rotation.x.toDouble()).toFloat(),
+            item.optDouble("ry", node.rotation.y.toDouble()).toFloat(),
+            item.optDouble("rz", node.rotation.z.toDouble()).toFloat()
+        )
+        node.scale = Scale(
+            item.optDouble("sx", node.scale.x.toDouble()).toFloat(),
+            item.optDouble("sy", node.scale.y.toDouble()).toFloat(),
+            item.optDouble("sz", node.scale.z.toDouble()).toFloat()
+        )
+    }
+}
+
 private data class NovaProject(val id: String, val name: String, val snapshot: String = "", val updatedAt: Long = System.currentTimeMillis())
 
 internal data class ScenePrimitive(
@@ -900,7 +941,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     }
 
     // Debounced auto-save: persist the current scene and project snapshot after edits settle.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, cameraEyeX, cameraEyeY, cameraEyeZ, savedCameraEyeX, savedCameraEyeY, savedCameraEyeZ, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, cameraEyeX, cameraEyeY, cameraEyeZ, savedCameraEyeX, savedCameraEyeY, savedCameraEyeZ, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing, importedNodeEditsJson) {
         autoSaveStatus = "Unsaved changes…"
         delay(800)
         val objectsJson = saveSceneObjects(objects)
@@ -916,6 +957,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
             .putString("objects_json", objectsJson)
             .putString("animation_json", saveAnimationKeyframes(animationFrames))
             .putString("animation_easing", animationEasing)
+            .putString("imported_node_edits", importedNodeEditsJson)
             .apply()
         val snapshot = JSONObject().apply {
             put("x", x); put("y", y); put("z", z)
@@ -929,6 +971,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
             put("objects_json", objectsJson)
             put("animation_json", saveAnimationKeyframes(animationFrames))
             put("animation_easing", animationEasing)
+            put("imported_node_edits", importedNodeEditsJson)
         }.toString()
         onSaveProject(snapshot)
         autoSaveStatus = "Auto-saved"
@@ -940,6 +983,11 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     var importedAnimationSpeed by remember { mutableFloatStateOf(1f) }
     var importedAnimationLoop by remember { mutableStateOf(true) }
     var importedNodeRevision by remember { mutableIntStateOf(0) }
+    var importedNodeEditsJson by remember { mutableStateOf(prefs.getString("imported_node_edits", "[]") ?: "[]") }
+    fun persistImportedNodeEdits() {
+        importedNodeEditsJson = serializeImportedModelNodeEdits(importedModelRoot)
+        prefs.edit().putString("imported_node_edits", importedNodeEditsJson).apply()
+    }
     LaunchedEffect(sceneRequestId) {
         if (sceneRequestId > 0) {
             val generated = generateDirectorScene(scenePrompt)
@@ -1264,6 +1312,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                         if (importedModelRoot !== root) {
                             importedModelRoot = root
                             selectedImportedNode = null
+                            restoreImportedModelNodeEdits(root, importedNodeEditsJson)
                         }
                     }
                 }
@@ -1678,6 +1727,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     .putString("objects_json", saveSceneObjects(objects))
                     .putString("animation_json", saveAnimationKeyframes(animationFrames))
                     .putString("animation_easing", animationEasing)
+                    .putString("imported_node_edits", importedNodeEditsJson)
                     .apply()
                 val snapshot = JSONObject().apply {
                     put("x",x); put("y",y); put("z",z); put("rx",rx); put("ry",ry); put("rz",rz)
@@ -1688,6 +1738,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     put("model_uri",modelUri ?: ""); put("objects_json",saveSceneObjects(objects))
                     put("animation_json", saveAnimationKeyframes(animationFrames))
                     put("animation_easing", animationEasing)
+                    put("imported_node_edits", importedNodeEditsJson)
                 }.toString()
                 onSaveProject(snapshot)
                 projectSaved = true
@@ -1754,6 +1805,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 put("objects_json", objectsJson)
                 put("animation_json", saveAnimationKeyframes(animationFrames))
                 put("animation_easing", animationEasing)
+                put("imported_node_edits", importedNodeEditsJson)
             }.toString()
             onExportProject(snapshot)
         },
@@ -1782,7 +1834,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                             Spacer(Modifier.width(7.dp))
                             Text(nodeName, color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
                             Text(if (node.isVisible) "VISIBLE" else "HIDDEN", color = if (node.isVisible) Cyan else Muted, fontSize = 8.sp)
-                            IconButton(onClick = { node.isVisible = !node.isVisible; importedNodeRevision++ }, modifier = Modifier.size(30.dp)) {
+                            IconButton(onClick = { node.isVisible = !node.isVisible; importedNodeRevision++; persistImportedNodeEdits() }, modifier = Modifier.size(30.dp)) {
                                 Icon(if (node.isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff, null, tint = Cyan, modifier = Modifier.size(15.dp))
                             }
                         }
@@ -1790,11 +1842,11 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 }
                 selectedImportedNode?.let { node ->
                     Text("NODE TRANSFORM • ${node.name ?: "Selected node"}", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    AxisSlider("Node X", node.position.x, -5f, 5f) { value -> val p = node.position; node.position = Position(value, p.y, p.z); importedNodeRevision++ }
-                    AxisSlider("Node Y", node.position.y, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, value, p.z); importedNodeRevision++ }
-                    AxisSlider("Node Z", node.position.z, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, p.y, value); importedNodeRevision++ }
-                    AxisSlider("Node Rotate Y°", node.rotation.y, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, value, r.z); importedNodeRevision++ }
-                    AxisSlider("Node Scale", node.scale.x, 0.1f, 4f) { value -> node.scale = Scale(value); importedNodeRevision++ }
+                    AxisSlider("Node X", node.position.x, -5f, 5f) { value -> val p = node.position; node.position = Position(value, p.y, p.z); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Node Y", node.position.y, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, value, p.z); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Node Z", node.position.z, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, p.y, value); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Node Rotate Y°", node.rotation.y, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, value, r.z); importedNodeRevision++; persistImportedNodeEdits() }
+                    AxisSlider("Node Scale", node.scale.x, 0.1f, 4f) { value -> node.scale = Scale(value); importedNodeRevision++; persistImportedNodeEdits() }
                 }
                 if (importedModelRoot!!.materialVariantNames.isNotEmpty()) {
                     Divider(color = Color(0xFF30394D))
