@@ -1,29 +1,36 @@
 # NOVA 3D
 
-NOVA 3D is a native Android 3D creation and animation studio.
+NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose and SceneView/Filament. It is not a WebView wrapper.
 
-## Implemented foundation
-- Native Kotlin + Jetpack Compose Android application (no WebView wrapper).
-- SceneView + Google Filament native rendering integration.
-- Procedural GLTF starter scene embedded in app assets.
-- Orbit / zoom / pan camera gestures provided by the 3D viewport.
-- Whole-model move (X/Y/Z), rotate (X/Y/Z), and uniform-scale controls.
-- Reset transform controls and local single-scene save/restore using Android app storage.
-- Android document picker for importing GLB / glTF assets.
-- GitHub Actions workflow configured to build a debug APK.
+## Working foundation
 
-## Product roadmap
-- Per-object selection, scene hierarchy, and multi-project save/load.
-- On-screen transform gizmos and object-level editing.
-- Character rigging, animation timeline, keyframes and motion tools.
-- Materials, lighting, camera presets and render/export pipeline.
-- AI Director with free-first model selection; cloud/paid providers remain opt-in.
+- Native Android app and Filament-backed 3D viewport.
+- Embedded GLTF starter scene and device document-picker import for GLB/glTF.
+- Scene objects: add cube/sphere, select, multi-select, rename, duplicate, delete, group and ungroup.
+- Object and whole-model move, rotate and scale controls.
+- 3-axis viewport gizmos, rotation rings, selection highlighting and optional grid snapping.
+- Multi-project local library, per-project scene snapshots and debounced auto-save.
+- Session Undo/Redo history (up to 40 steps).
+- Portable NOVA project JSON export/import using Android's document picker.
+- GitHub Actions debug APK build and artifact upload.
 
-## Current verification
-- Source files and embedded GLTF JSON/binary lengths have been checked.
-- Baseline debug APK build completed successfully (workflow run #9).
-- Transform-control and local-save changes are committed; their CI build is pending verification.
-- Device installation, runtime, and imported-model compatibility still require physical-device testing.
+## Project file format and asset portability
 
-## Build
-The project uses Kotlin, Jetpack Compose, Android Gradle Plugin 8.9.1, JDK 17, and SceneView 4.18.0. GitHub Actions runs `gradle assembleDebug` on pushes and pull requests.
+A `.nova3d.json` file contains the project name, scene transforms, and NOVA primitive/object data. Imported GLB/glTF files are selected from Android storage and are referenced by a device content URI; the source model file itself is **not embedded** in the project JSON. When moving a project to another device, copy the original model separately and import it again.
+
+## Not yet complete / requires further development
+
+- Accurate camera-space axis projection and drag math for all gizmos (current drag mapping is approximate).
+- Dedicated camera controls/presets beyond SceneView's built-in viewport gestures.
+- Editable hierarchy inside imported GLB/glTF files; current object hierarchy edits NOVA-created primitives.
+- Full material/texture editor, lighting rig controls and asset browser.
+- Animation timeline, rigging, keyframes and playback/export.
+- Native scene render/export to GLB/GLTF/MP4 and production render settings.
+- AI Director provider integration and actual generative 3D workflows.
+- Automated UI/instrumentation coverage and physical-device QA across supported Android devices.
+
+## Build and verification
+
+- Android Gradle Plugin 8.9.1, Kotlin 2.2.0, JDK 17, Gradle 8.11.1.
+- `gradle assembleDebug` is run by `.github/workflows/android.yml` on pushes, pull requests and manual dispatch.
+- A successful CI build verifies compilation and APK packaging only. It does not prove runtime behavior or physical-device compatibility.
