@@ -34,4 +34,10 @@ class NovaAiCoreTest {
   })
   assertEquals(NovaJobStatus.FAILED,result.status); assertEquals(2,calls)
  }
+ @Test fun unclearCommandsNeverExecuteTasks() {
+  val prepared=NovaAiDirector().prepare(NovaCommandInput("do something unusual"))
+  var calls=0
+  val result=NovaAiDirector().execute(prepared,true,NovaAiTaskExecutor { task -> calls++; NovaTaskResult(task.id,NovaTaskStatus.SUCCEEDED) })
+  assertEquals(NovaJobStatus.AWAITING_APPROVAL,result.status); assertEquals(0,calls)
+ }
 }
