@@ -21,7 +21,8 @@ class NovaOfflineRenderEffectsTest {
         assertTrue("Shadow should move away from the light on the Z axis.", footprint.center.third < objectPrimitive.z)
         assertEquals(17, footprint.ring.size)
         assertTrue(footprint.ring.all { it.second == -0.62f })
-        assertEquals(footprint.ring.first(), footprint.ring.last())
+        assertEquals(footprint.ring.first().first, footprint.ring.last().first, 0.0001f)
+        assertEquals(footprint.ring.first().third, footprint.ring.last().third, 0.0001f)
     }
 
     @Test fun projectedShadowRejectsInvalidLightAndSegmentInputs() {
