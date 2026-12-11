@@ -88,8 +88,10 @@ private data class NovaKeyframe(
 
 private fun interpolateKeyframes(obj: ScenePrimitive, keys: List<NovaKeyframe>, frame: Int): ScenePrimitive {
     val sorted = keys.sortedBy { it.frame }
-    val before = sorted.lastOrNull { it.frame <= frame } ?: return obj
-    val after = sorted.firstOrNull { it.frame >= frame } ?: return before.applyTo(obj)
+    val before = sorted.lastOrNull { it.frame <= frame }
+    val after = sorted.firstOrNull { it.frame >= frame }
+    if (before == null) return after?.applyTo(obj) ?: obj
+    if (after == null) return before.applyTo(obj)
     if (before.frame == after.frame) return before.applyTo(obj)
     val t = ((frame - before.frame).toFloat() / (after.frame - before.frame)).coerceIn(0f, 1f)
     fun mix(a: Float, b: Float) = a + (b - a) * t
@@ -129,7 +131,10 @@ private data class SceneHistorySnapshot(
     val x: Float, val y: Float, val z: Float,
     val rx: Float, val ry: Float, val rz: Float,
     val uniformScale: Float,
-    val objects: List<ScenePrimitive>
+    val objects: List<ScenePrimitive>,
+    val lightEnabled: Boolean,
+    val lightPower: Float,
+    val animationFrames: List<NovaKeyframe>
 )
 
 class MainActivity : ComponentActivity() {
@@ -385,11 +390,14 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var undoHistory by remember { mutableStateOf<List<SceneHistorySnapshot>>(emptyList()) }
     var redoHistory by remember { mutableStateOf<List<SceneHistorySnapshot>>(emptyList()) }
     var historyApplying by remember { mutableStateOf(false) }
-    fun currentHistorySnapshot() = SceneHistorySnapshot(x, y, z, rx, ry, rz, uniformScale, objects.toList())
+    fun currentHistorySnapshot() = SceneHistorySnapshot(
+        x, y, z, rx, ry, rz, uniformScale, objects.toList(),
+        lightEnabled, lightPower, animationFrames.toList()
+    )
     var lastHistorySnapshot by remember { mutableStateOf(currentHistorySnapshot()) }
 
     // Capture completed edits after a short debounce so slider drags become one history step.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, objects, lightEnabled, lightPower) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, objects, lightEnabled, lightPower, animationFrames) {
         val current = currentHistorySnapshot()
         delay(450)
         if (!historyApplying && current != lastHistorySnapshot) {
@@ -410,6 +418,9 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         rx = snapshot.rx; ry = snapshot.ry; rz = snapshot.rz
         uniformScale = snapshot.uniformScale
         objects = snapshot.objects
+        lightEnabled = snapshot.lightEnabled
+        lightPower = snapshot.lightPower
+        animationFrames = snapshot.animationFrames
         lastHistorySnapshot = snapshot
     }
     fun undoScene() {
@@ -1055,6 +1066,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 put("light_power", lightPower)
                 put("model_uri", modelUri ?: "")
                 put("objects_json", objectsJson)
+                put("animation_json", saveAnimationKeyframes(animationFrames))
             }.toString()
             onExportProject(snapshot)
         },
@@ -1141,6 +1153,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 if (selectedObjectIds.isNotEmpty()) TextButton(onClick = {
                     val targets = expandedSelection()
                     objects = objects.filterNot { it.id in targets }
+                    animationFrames = animationFrames.filterNot { it.objectId in targets }
                     selectedObjectIds = emptySet()
                     selectedObjectId = null
                 }) { Text("Delete selected", color = Color(0xFFFF7B86), fontSize = 10.sp) }
