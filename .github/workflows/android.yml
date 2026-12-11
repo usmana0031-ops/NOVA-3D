@@ -1,8 +1,9 @@
 name: Android Build
+# Final combined pending-work batch CI validation.
 
 on:
   push:
-    branches: [ "main", "develop" ]
+    branches: [ "main", "develop", "final-completion-batch", "combined-audit-completion", "final-release-completion", "final-pending-completion" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:

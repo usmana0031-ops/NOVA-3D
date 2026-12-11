@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -355,6 +356,7 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
     var status by remember { mutableStateOf("Starter humanoid skeleton • edit bone poses, skin weights and two-bone IK.") }
     var pending by remember { mutableStateOf("") }
     var importedRigGlb by remember { mutableStateOf<ByteArray?>(null) }
+    var importedJointNodeByBoneId by remember { mutableStateOf<Map<String, Int>?>(null) }
     var pendingRigGlb by remember { mutableStateOf<ByteArray?>(null) }
     var pendingPoseGlb by remember { mutableStateOf<ByteArray?>(null) }
     var pendingPoseFrame by remember { mutableIntStateOf(-1) }
@@ -378,15 +380,30 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
     val openRigGlb=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
         if(uri!=null) runCatching {
             val bytes=context.contentResolver.openInputStream(uri)?.use{it.readBytes()} ?: error("Cannot read imported GLB.")
-            val count=glbSharedMeshVertexCount(bytes)
-            val rootId=rig.bones.firstOrNull{it.parentId==null}?.id ?: error("Rig needs a root bone.")
-            bytes to (0 until count).associateWith{listOf(NovaInfluence(rootId,1f))}
-        }.onSuccess { (bytes,weights) ->
+            if (glbHasSkin(bytes)) {
+                val skeleton = extractNovaImportedSkeleton(bytes)
+                Triple(bytes, skeleton, emptyMap<Int, List<NovaInfluence>>())
+            } else {
+                val count=glbSharedMeshVertexCount(bytes)
+                val rootId=rig.bones.firstOrNull{it.parentId==null}?.id ?: error("Rig needs a root bone.")
+                Triple(bytes, null, (0 until count).associateWith{listOf(NovaInfluence(rootId,1f))})
+            }
+        }.onSuccess { (bytes,skeleton,weights) ->
             importedRigGlb=bytes
+            importedJointNodeByBoneId=skeleton?.jointNodeByBoneId
             pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1
-            rig=rig.copy(weights=weights)
+            if (skeleton != null) {
+                rig=skeleton.rig
+                rigKeyframes=emptyList()
+                rigFrame=0
+                playing=false
+                selected=skeleton.rig.bones.first { it.parentId == null }.id
+                status="Original GLB skeleton imported • ${skeleton.rig.bones.size} joints • edit Z-axis rotations and export animation tracks."
+            } else {
+                rig=rig.copy(weights=weights)
+                status="GLB mesh loaded • ${weights.size} vertices initialized to root bone weights. Add a NOVA rig before binding."
+            }
             selectedVertex=0
-            status="Imported GLB loaded • ${weights.size} vertices initialized to root bone weights."
         }.onFailure { status="Rig model import failed: ${it.message}" }
     }
     val saveRigGlb=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")){uri:Uri? ->
@@ -425,18 +442,28 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
             OutlinedButton(onClick={openRigGlb.launch(arrayOf("model/gltf-binary","application/octet-stream"))},modifier=Modifier.fillMaxWidth()) { Text("Import GLB for rigging") }
             Button(
                 onClick={
-                    runCatching { attachNovaRigToGlb(importedRigGlb ?: error("Import a GLB first."),rig,rigKeyframes) }
-                        .onSuccess { pendingRigGlb=it; status="NOVA skeleton, skin weights, inverse bind matrices and ${rigKeyframes.size} animation key(s) attached to imported GLB." }
+                    runCatching {
+                        val source = importedRigGlb ?: error("Import a GLB first.")
+                        val importedMap = importedJointNodeByBoneId
+                        if (importedMap != null) appendNovaImportedSkeletonAnimationToGlb(source, rig, importedMap, rigKeyframes)
+                        else attachNovaRigToGlb(source,rig,rigKeyframes)
+                    }
+                        .onSuccess { pendingRigGlb=it; status=if(importedJointNodeByBoneId != null) "Animation tracks for ${rigKeyframes.size} imported-skeleton keyframes appended to a new GLB copy." else "NOVA skeleton, skin weights, inverse bind matrices and ${rigKeyframes.size} animation key(s) attached to imported GLB." }
                         .onFailure { status="GLB skin binding failed: ${it.message}" }
                 },
                 enabled=importedRigGlb!=null,
                 modifier=Modifier.fillMaxWidth()
-            ) { Text("Bind rig + animation to imported GLB") }
+            ) { Text(if(importedJointNodeByBoneId != null) "Export imported skeleton animation" else "Bind rig + animation to imported GLB") }
             OutlinedButton(onClick={pendingRigGlb?.let{saveRigGlb.launch("nova_rigged_model.glb")} ?: run{status="Bind a rig before exporting."}},enabled=pendingRigGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Export rigged GLB") }
             OutlinedButton(
                 onClick={runCatching {
-                    val bound=attachNovaRigToGlb(importedRigGlb ?: error("Import a GLB first."),rig,emptyList())
-                    applyNovaRigAnimationFrameToGlb(bound,rig,rigKeyframes,rigFrame)
+                    val source=importedRigGlb ?: error("Import a GLB first.")
+                    val importedMap=importedJointNodeByBoneId
+                    if(importedMap != null) applyNovaImportedSkeletonFrame(source,rig,importedMap,rigKeyframes,rigFrame)
+                    else {
+                        val bound=attachNovaRigToGlb(source,rig,emptyList())
+                        applyNovaRigAnimationFrameToGlb(bound,rig,rigKeyframes,rigFrame)
+                    }
                 }.onSuccess { pendingPoseGlb=it; pendingPoseFrame=rigFrame; status="Timeline pose at frame $rigFrame baked into a separate GLB. Original rig and imported model are unchanged." }
                     .onFailure { status="Pose export failed: ${it.message}" }},
                 enabled=importedRigGlb!=null,
@@ -445,7 +472,7 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
             OutlinedButton(onClick={pendingPoseGlb?.let{savePoseGlb.launch("nova_rig_pose_frame_$pendingPoseFrame.glb")} ?: run{status="Bake a timeline frame before exporting."}},enabled=pendingPoseGlb!=null && pendingPoseFrame==rigFrame,modifier=Modifier.fillMaxWidth()) { Text("Export posed GLB frame") }
             OutlinedButton(onClick={pendingRigGlb?.let(onPreviewInFilament) ?: run{status="Bind rig + animation before previewing it in Filament."}},enabled=pendingRigGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Preview rig animation in Filament") }
             OutlinedButton(onClick={pendingPoseGlb?.takeIf{pendingPoseFrame==rigFrame}?.let(onPreviewInFilament) ?: run{status="Bake the current timeline frame before previewing it."}},enabled=pendingPoseGlb!=null && pendingPoseFrame==rigFrame,modifier=Modifier.fillMaxWidth()) { Text("Preview baked frame in Filament") }
-            Text("Supported: embedded GLB, FLOAT POSITION accessors and mesh primitives sharing one vertex count.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
+            Text(if(importedJointNodeByBoneId != null) "Imported skeleton mode: existing GLB joints are edited in place; the current editor supports planar Z-axis joint rotations and translation. Each export bakes the selected timeline frame." else "New-rig mode: embedded GLB, FLOAT POSITION accessors and mesh primitives sharing one vertex count are supported.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
         } }
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("SKELETON HIERARCHY",style=MaterialTheme.typography.titleMedium)
@@ -525,10 +552,43 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
 }
 
 /* Offline CPU still renderer for NOVA primitive scenes. */
-internal data class NovaRenderSettings(val width:Int=1024,val height:Int=1024,val exposure:Float=1f,val ambient:Float=.28f,val samples:Int=1)
+internal data class NovaRenderSettings(
+    val width:Int=1024,val height:Int=1024,val exposure:Float=1f,val ambient:Float=.28f,val samples:Int=1,
+    val fogDensity:Float=0f,val shadowsEnabled:Boolean=true,val fogColor:Int=AndroidColor.rgb(150,165,185)
+)
+
+internal fun novaDepthFogAmount(density: Float, cameraDepth: Float): Float {
+    require(density.isFinite() && density in 0f..0.35f && cameraDepth.isFinite())
+    return (1.0 - kotlin.math.exp((-density * (cameraDepth - 5f).coerceAtLeast(0f)).toDouble()))
+        .toFloat().coerceIn(0f, 0.9f)
+}
+
+internal data class NovaShadowFootprint(
+    val center: Triple<Float, Float, Float>,
+    val ring: List<Triple<Float, Float, Float>>
+)
+
+internal fun novaProjectedShadowFootprint(
+    obj: ScenePrimitive, lx: Float, ly: Float, lz: Float, groundY: Float = -0.62f, segments: Int = 16
+): NovaShadowFootprint {
+    require(listOf(lx, ly, lz, groundY).all { it.isFinite() } && ly > 0f && segments in 6..64)
+    val objectHeight = (obj.y + obj.scale * obj.scaleY * 0.5f - groundY).coerceAtLeast(0.05f)
+    val shadowCenterX = obj.x - lx * (objectHeight / ly)
+    val shadowCenterZ = obj.z - lz * (objectHeight / ly)
+    val radiusX = (obj.scale * obj.scaleX * 0.62f).coerceIn(0.08f, 2.5f)
+    val radiusZ = (obj.scale * obj.scaleZ * 0.62f).coerceIn(0.08f, 2.5f)
+    val center = Triple(shadowCenterX, groundY, shadowCenterZ)
+    val ring = (0..segments).map { i ->
+        val angle = 2.0 * PI * i / segments
+        Triple(shadowCenterX + radiusX * cos(angle).toFloat(), groundY,
+            shadowCenterZ + radiusZ * sin(angle).toFloat())
+    }
+    return NovaShadowFootprint(center, ring)
+}
 internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSettings,glbTriangles:List<NovaRenderTriangle> = emptyList()):Bitmap {
     require(settings.width in 128..2048 && settings.height in 128..2048)
     require(settings.exposure.isFinite() && settings.exposure in .1f..4f)
+    require(settings.fogDensity.isFinite() && settings.fogDensity in 0f..0.35f)
     val w=settings.width;val h=settings.height
     val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
     val pixels=IntArray(w*h){AndroidColor.rgb(12,16,28)}
@@ -565,7 +625,7 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
         val c=runCatching{AndroidColor.parseColor(hex)}.getOrDefault(AndroidColor.CYAN)
         return shadeColor(c,nx,ny,nz,metal,rough)
     }
-    fun drawTriangle(va:Triple<Float,Float,Float>,vb:Triple<Float,Float,Float>,vc:Triple<Float,Float,Float>,hex:String,metal:Float,rough:Float,texture:Bitmap?=null,uvA:Pair<Float,Float>?=null,uvB:Pair<Float,Float>?=null,uvC:Pair<Float,Float>?=null) {
+    fun drawTriangle(va:Triple<Float,Float,Float>,vb:Triple<Float,Float,Float>,vc:Triple<Float,Float,Float>,hex:String,metal:Float,rough:Float,texture:Bitmap?=null,uvA:Pair<Float,Float>?=null,uvB:Pair<Float,Float>?=null,uvC:Pair<Float,Float>?=null,shadowOnly:Boolean=false,alpha:Float=1f) {
         val a=project(va);val b=project(vb);val c=project(vc)
         val abx=b.first-a.first;val aby=b.second-a.second;val abz=b.third-a.third
         val acx=c.first-a.first;val acy=c.second-a.second;val acz=c.third-a.third
@@ -583,18 +643,38 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
             if(u>=0f&&v>=0f&&t>=0f) {
                 val z=u*a.third+v*b.third+t*c.third
                 val idx=py*w+px
-                if(z<depth[idx]) {
-                    depth[idx]=z
-                    val sampled=if(texture!=null && uvA!=null && uvB!=null && uvC!=null) {
+                val passesDepth = if(shadowOnly) depth[idx].isInfinite() || z >= depth[idx] - 0.001f else z < depth[idx]
+                if(passesDepth) {
+                    if(!shadowOnly) depth[idx]=z
+                    val sampled=if(shadowOnly) AndroidColor.rgb(5,7,12) else if(texture!=null && uvA!=null && uvB!=null && uvC!=null) {
                         val tu=uvA.first*u+uvB.first*v+uvC.first*t
                         val tv=uvA.second*u+uvB.second*v+uvC.second*t
                         val tx=(tu*texture.width).toInt().coerceIn(0,texture.width-1)
                         val ty=(tv*texture.height).toInt().coerceIn(0,texture.height-1)
                         shadeColor(texture.getPixel(tx,ty),nx,ny,nz,metal,rough)
                     } else color
-                    pixels[idx]=sampled
+                    if(shadowOnly) {
+                        val aMix=alpha.coerceIn(0f,1f)
+                        val dst=pixels[idx]
+                        fun mixChannel(src:Int,dstValue:Int)= (src*aMix+dstValue*(1f-aMix)).roundToInt().coerceIn(0,255)
+                        pixels[idx]=AndroidColor.rgb(mixChannel(AndroidColor.red(sampled),AndroidColor.red(dst)),
+                            mixChannel(AndroidColor.green(sampled),AndroidColor.green(dst)),
+                            mixChannel(AndroidColor.blue(sampled),AndroidColor.blue(dst)))
+                    } else {
+                        val fogAmount=novaDepthFogAmount(settings.fogDensity,z)
+                        fun fogChannel(src:Int,fog:Int)=(src*(1f-fogAmount)+fog*fogAmount).roundToInt().coerceIn(0,255)
+                        pixels[idx]=AndroidColor.rgb(fogChannel(AndroidColor.red(sampled),AndroidColor.red(settings.fogColor)),
+                            fogChannel(AndroidColor.green(sampled),AndroidColor.green(settings.fogColor)),
+                            fogChannel(AndroidColor.blue(sampled),AndroidColor.blue(settings.fogColor)))
+                    }
                 }
             }
+        }
+    }
+    if(settings.shadowsEnabled) {
+        visible.forEach { obj ->
+            val footprint = novaProjectedShadowFootprint(obj, lx, ly, lz)
+            for(i in 0 until footprint.ring.lastIndex) drawTriangle(footprint.center, footprint.ring[i], footprint.ring[i+1], "#05070C", 0f, 1f, shadowOnly=true, alpha=0.22f)
         }
     }
     visible.forEach{obj->
@@ -621,6 +701,8 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
     var width by remember{mutableIntStateOf(1024)}
     var exposure by remember{mutableFloatStateOf(1f)}
     var ambient by remember{mutableFloatStateOf(.28f)}
+    var fogDensity by remember{mutableFloatStateOf(0f)}
+    var shadowsEnabled by remember{mutableStateOf(true)}
     var bitmap by remember{mutableStateOf<Bitmap?>(null)}
     var status by remember{mutableStateOf("Offline CPU renderer ready • render NOVA primitives or imported GLB triangle meshes.")}
     val context=LocalContext.current
@@ -635,7 +717,7 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")){uri:Uri?->if(uri!=null)runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(pending?:error("No render data."))}?:error("Cannot open render destination.")}.onSuccess{status="PNG render exported."}.onFailure{status="Render export failed: ${it.message}"}}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
         Text("NOVA ADVANCED RENDER",style=MaterialTheme.typography.titleLarge)
-        Text("Offline CPU still renderer • depth-tested triangles • directional lighting • PBR-inspired material response",style=MaterialTheme.typography.bodySmall)
+        Text("Offline CPU still renderer • depth-tested triangles • directional lighting • contact-shadow approximation • depth fog",style=MaterialTheme.typography.bodySmall)
         Card{Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("IMPORTED GLB RENDER INPUT")
             OutlinedButton(onClick={openRenderGlb.launch(arrayOf("model/gltf-binary","application/octet-stream"))},modifier=Modifier.fillMaxWidth()) { Text("Import GLB mesh for rendering") }
@@ -646,12 +728,18 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
             Slider(value=exposure,onValueChange={exposure=it},valueRange=.1f..2.5f)
             Text("Ambient light: ${"%.2f".format(ambient)}")
             Slider(value=ambient,onValueChange={ambient=it},valueRange=.05f..1f)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("Projected contact shadows",modifier=Modifier.weight(1f))
+                Switch(checked=shadowsEnabled,onCheckedChange={shadowsEnabled=it})
+            }
+            Text("Depth fog: ${"%.2f".format(fogDensity)}")
+            Slider(value=fogDensity,onValueChange={fogDensity=it},valueRange=0f..0.35f)
             Button(
                 onClick = {
-                    runCatching { renderNovaStill(objects, NovaRenderSettings(width, width, exposure, ambient), importedTriangles) }
+                    runCatching { renderNovaStill(objects, NovaRenderSettings(width, width, exposure, ambient, fogDensity=fogDensity, shadowsEnabled=shadowsEnabled), importedTriangles) }
                         .onSuccess { rendered ->
                             bitmap = rendered
-                            status = "Rendered ${objects.count { it.visible }} visible NOVA objects and ${importedTriangles.size} imported GLB triangles at ${width}×${width}."
+                            status = "Rendered ${objects.count { it.visible }} visible NOVA objects and ${importedTriangles.size} imported GLB triangles at ${width}×${width} with depth fog ${fogDensity} and shadows ${if(shadowsEnabled) "on" else "off"}."
                         }
                         .onFailure { error -> status = "Render failed: ${error.message}" }
                 },
@@ -664,17 +752,19 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
 }
 
 @Composable
-internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>, onPreviewInFilament: (ByteArray) -> Unit = {}) {
+internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>, onPreviewInFilament: (ByteArray) -> Unit = {}, onGenerateScene: (String) -> Unit = {}) {
     var active by remember { mutableStateOf("UV / Texture") }
     Column(Modifier.fillMaxSize()) {
-        ScrollableTabRow(selectedTabIndex=listOf("UV / Texture","Rigging","Render").indexOf(active).coerceAtLeast(0)) {
-            listOf("UV / Texture","Rigging","Render").forEach { tab ->
+        val tabs = listOf("UV / Texture","Rigging","Render","AI Provider")
+        ScrollableTabRow(selectedTabIndex=tabs.indexOf(active).coerceAtLeast(0)) {
+            tabs.forEach { tab ->
                 Tab(selected=active==tab,onClick={active=tab},text={Text(tab,fontSize=12.sp)})
             }
         }
         when(active) {
             "UV / Texture" -> UvTextureStudioScreen()
             "Rigging" -> AdvancedRiggingScreen(onPreviewInFilament)
+            "AI Provider" -> NovaAiProviderSettingsScreen(onGenerateScene)
             else -> NovaRenderStudioScreen(objects)
         }
     }
