@@ -29,6 +29,10 @@ internal fun glbSharedMeshVertexCount(glbBytes: ByteArray): Int {
 
 private data class NovaRigGlb(val json: JSONObject, val binary: ByteArray)
 
+internal fun glbHasSkin(glbBytes: ByteArray): Boolean =
+    (parseNovaRigGlb(glbBytes).json.optJSONArray("skins")?.length() ?: 0) > 0
+
+
 private fun parseNovaRigGlb(bytes: ByteArray): NovaRigGlb {
     require(bytes.size >= 20) { "GLB file is too small." }
     val input = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
