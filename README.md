@@ -14,7 +14,7 @@ NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose a
 - Per-object visibility controls in the scene hierarchy.
 - Object and whole-model move, rotate and scale controls, axis gizmos and grid snapping.
 - Per-object material colour, metallic and roughness controls.
-- Warm point-light toggle and intensity control.
+- Configurable three-point studio lighting rig: warm key-light toggle/intensity, cool fill light and violet rim light, with fill/rim preferences persisted locally.
 - Multi-project local library, scene snapshots and debounced auto-save.
 - Session Undo/Redo history (up to 40 steps).
 - Portable NOVA project JSON import/export, including animation keyframes.\n- Wavefront OBJ mesh export for visible NOVA-created cube, sphere, cylinder and cone primitives, including their world transforms.
