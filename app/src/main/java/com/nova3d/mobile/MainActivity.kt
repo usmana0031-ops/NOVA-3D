@@ -239,6 +239,7 @@ private fun Nova3DApp() {
                                 }.toString(2)
                                 exportProject.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.nova3d.json")
                             },
+                            onImportProject = { importProject.launch(arrayOf("application/json", "text/json")) },
                             onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) })
                     }
                     "Projects" -> ProjectsScreen(projects, activeProjectId,
@@ -285,7 +286,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -815,6 +816,17 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         }
     }
     Spacer(Modifier.height(8.dp))
+    OutlinedButton(
+        onClick = onImportProject,
+        modifier = Modifier.fillMaxWidth().height(44.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
+    ) {
+        Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(7.dp))
+        Text("Import NOVA 3D Project File", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+    Spacer(Modifier.height(6.dp))
     OutlinedButton(
         onClick = {
             val objectsJson = saveSceneObjects(objects)
