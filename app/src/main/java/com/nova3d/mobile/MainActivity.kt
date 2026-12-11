@@ -157,10 +157,14 @@ internal fun interpolateKeyframes(obj: ScenePrimitive, keys: List<NovaKeyframe>,
         else -> rawT
     }
     fun mix(a: Float, b: Float) = a + (b - a) * t
+    fun mixAngle(a: Float, b: Float): Float {
+        val delta = ((b - a + 540f) % 360f) - 180f
+        return ((a + delta * t + 180f) % 360f + 360f) % 360f - 180f
+    }
     return obj.copy(
         x = mix(before.x, after.x), y = mix(before.y, after.y), z = mix(before.z, after.z),
-        rotationX = mix(before.rotationX, after.rotationX), rotation = mix(before.rotationY, after.rotationY),
-        rotationZ = mix(before.rotationZ, after.rotationZ), scale = mix(before.scale, after.scale),
+        rotationX = mixAngle(before.rotationX, after.rotationX), rotation = mixAngle(before.rotationY, after.rotationY),
+        rotationZ = mixAngle(before.rotationZ, after.rotationZ), scale = mix(before.scale, after.scale),
         scaleX = mix(before.scaleX, after.scaleX), scaleY = mix(before.scaleY, after.scaleY),
         scaleZ = mix(before.scaleZ, after.scaleZ)
     )
