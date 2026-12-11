@@ -95,7 +95,7 @@ class AdvancedStudioTest {
         assertEquals(0x4E4F534A, jsonType)
         val json = ByteArray(jsonLength)
         buffer.get(json)
-        return org.json.JSONObject(String(json, Charsets.UTF_8).trimEnd(' ', '\\u0000'))
+        return org.json.JSONObject(String(json, Charsets.UTF_8).trimEnd(' ', '\u0000'))
     }
 
     @Test fun glbMergePreservesImportedHierarchyAndAppendsNovaRoot() {
