@@ -18,6 +18,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.consume
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -292,6 +295,43 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 }
             }
         }
+        if (selectedObject != null) {
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(10.dp)
+                    .background(Color(0xDD090B13), RoundedCornerShape(12.dp)).padding(9.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("$tool GIZMO • DRAG AXES", color = Cyan, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                listOf("X", "Y", "Z").forEach { axis ->
+                    GizmoHandle(axis, tool) { dx, dy ->
+                        val amount = when (tool) {
+                            "Move" -> if (axis == "Y") -dy / 90f else dx / 90f
+                            "Rotate" -> if (axis == "X") dy * 1.2f else dx * 1.2f
+                            else -> dx / 100f
+                        }
+                        updateSelectedMany { obj ->
+                            when (tool) {
+                                "Move" -> when (axis) {
+                                    "X" -> obj.copy(x = (obj.x + amount).coerceIn(-3f, 3f))
+                                    "Y" -> obj.copy(y = (obj.y + amount).coerceIn(-3f, 3f))
+                                    else -> obj.copy(z = (obj.z + amount).coerceIn(-3f, 3f))
+                                }
+                                "Rotate" -> when (axis) {
+                                    "X" -> obj.copy(rotationX = (obj.rotationX + amount).coerceIn(-180f, 180f))
+                                    "Y" -> obj.copy(rotation = (obj.rotation + amount).coerceIn(-180f, 180f))
+                                    else -> obj.copy(rotationZ = (obj.rotationZ + amount).coerceIn(-180f, 180f))
+                                }
+                                else -> when (axis) {
+                                    "X" -> obj.copy(scaleX = (obj.scaleX + amount).coerceIn(0.2f, 3f))
+                                    "Y" -> obj.copy(scaleY = (obj.scaleY + amount).coerceIn(0.2f, 3f))
+                                    else -> obj.copy(scaleZ = (obj.scaleZ + amount).coerceIn(0.2f, 3f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Spacer(Modifier.height(10.dp))
@@ -452,6 +492,30 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     }
     Spacer(Modifier.height(6.dp))
     Text("Tap hierarchy rows to multi-select • Transform sliders edit all selected objects relative to the first selection", color = Muted, fontSize = 10.sp)
+}
+
+@Composable
+private fun GizmoHandle(axis: String, tool: String, onDrag: (Float, Float) -> Unit) {
+    val tint = when (axis) { "X" -> Color(0xFFFF6677); "Y" -> Color(0xFF65D68A); else -> Color(0xFF63A8FF) }
+    Surface(
+        color = tint.copy(alpha = 0.20f),
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.width(112.dp).height(32.dp)
+            .pointerInput(axis, tool) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDrag(dragAmount.x, dragAmount.y)
+                }
+            }
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(axis, color = tint, fontWeight = FontWeight.Black, fontSize = 12.sp)
+            Spacer(Modifier.width(8.dp))
+            Text("DRAG", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.weight(1f))
+            Icon(Icons.Default.OpenWith, null, tint = tint, modifier = Modifier.size(14.dp))
+        }
+    }
 }
 
 @Composable
