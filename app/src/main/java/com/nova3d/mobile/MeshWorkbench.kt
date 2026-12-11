@@ -303,9 +303,31 @@ fun MeshWorkbenchScreen() {
     var viewPitch by remember { mutableFloatStateOf(0.48f) }
     val context = LocalContext.current
     var pendingObj by remember { mutableStateOf("") }
-    var pendingGlb by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingMeshProject by remember { mutableStateOf("") }
     var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
     var redo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
+    val openMeshProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("Unable to read NOVA mesh project.")
+            parseEditableMeshProject(raw)
+        }.onSuccess { imported ->
+            undo = (undo + mesh).takeLast(20)
+            redo = emptyList()
+            mesh = imported
+            selectedFace = 0
+            message = "NOVA mesh project opened • ${imported.vertices.size} vertices, ${imported.faces.size} faces."
+        }.onFailure { message = "Mesh project import failed: ${it.message ?: "invalid project"}" }
+    }
+    val saveMeshProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(pendingMeshProject.toByteArray(Charsets.UTF_8)) }
+                ?: error("Unable to open NOVA mesh project destination.")
+        }.onSuccess { message = "NOVA mesh project saved with editable topology." }
+            .onFailure { message = "Mesh project save failed: ${it.message}" }
+        pendingMeshProject = ""
+    }
+    var pendingGlb by remember { mutableStateOf<ByteArray?>(null) }
     var moveX by remember { mutableFloatStateOf(0f) }
     var moveY by remember { mutableFloatStateOf(0f) }
     var moveZ by remember { mutableFloatStateOf(0f) }
@@ -516,6 +538,8 @@ fun MeshWorkbenchScreen() {
         Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Text("OBJ PREVIEW", style=MaterialTheme.typography.titleMedium)
             Text("OBJ text generated: ${mesh.toObj().lineSequence().count()} lines", style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { openMeshProject.launch(arrayOf("application/json", "text/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Open NOVA mesh project") }
+            OutlinedButton(onClick = { pendingMeshProject = serializeEditableMeshProject(mesh); saveMeshProject.launch("nova_mesh_project.json") }, modifier = Modifier.fillMaxWidth()) { Text("Save editable NOVA mesh project") }
             OutlinedButton(onClick={ openObj.launch(arrayOf("text/*", "application/octet-stream", "model/obj")) },modifier=Modifier.fillMaxWidth()) { Text("Import OBJ mesh") }
             Button(onClick={ pendingObj=mesh.toObj(); saveObj.launch("nova_mesh.obj") },modifier=Modifier.fillMaxWidth()) { Text("Export mesh as OBJ") }
             Button(
