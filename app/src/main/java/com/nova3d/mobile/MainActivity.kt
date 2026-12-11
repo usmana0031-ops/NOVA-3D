@@ -9,6 +9,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -35,6 +37,12 @@ private val Panel = Color(0xFF141927)
 private val Violet = Color(0xFF9274FF)
 private val Cyan = Color(0xFF56D9E8)
 private val Muted = Color(0xFF929AAF)
+
+private data class ScenePrimitive(
+    val id: String, val name: String, val type: String,
+    val x: Float = 0f, val y: Float = 0f, val z: Float = 0f,
+    val rotation: Float = 0f, val scale: Float = 1f
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,6 +151,13 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
     var rz by remember { mutableFloatStateOf(prefs.getFloat("rz", 0f)) }
     var uniformScale by remember { mutableFloatStateOf(prefs.getFloat("scale", 1f)) }
     var projectSaved by remember { mutableStateOf(false) }
+    var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
+    var selectedObjectId by remember { mutableStateOf<String?>(null) }
+    val selectedObject = objects.firstOrNull { it.id == selectedObjectId }
+    fun updateSelected(change: (ScenePrimitive) -> ScenePrimitive) {
+        val index = objects.indexOfFirst { it.id == selectedObjectId }
+        if (index >= 0) objects = objects.toMutableList().also { it[index] = change(it[index]) }
+    }
 
     Text("3D WORKSPACE", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -169,6 +184,15 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
                         scale = nodeScale,
                         isEditable = true
                     )
+                }
+                objects.forEach { obj ->
+                    key(obj.id) {
+                        val p = Position(obj.x, obj.y, obj.z)
+                        val r = Rotation(0f, obj.rotation, 0f)
+                        val sc = Scale(obj.scale)
+                        if (obj.type == "sphere") SphereNode(position = p, rotation = r, scale = sc)
+                        else CubeNode(position = p, rotation = r, scale = sc)
+                    }
                 }
             }
             if (instance == null) {
@@ -205,22 +229,26 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
         Column(Modifier.padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("$tool TRANSFORM", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                TextButton(onClick = { x=0f; y=0f; z=0f; rx=0f; ry=0f; rz=0f; uniformScale=1f }) {
-                    Text("Reset", color = Violet, fontSize = 11.sp)
-                }
+                TextButton(onClick = {
+                    if (selectedObject != null) updateSelected { it.copy(x=0f, y=0f, z=0f, rotation=0f, scale=1f) }
+                    else { x=0f; y=0f; z=0f; rx=0f; ry=0f; rz=0f; uniformScale=1f }
+                }) { Text("Reset", color = Violet, fontSize = 11.sp) }
             }
-            when (tool) {
-                "Move" -> {
-                    AxisSlider("X", x, -3f, 3f) { x = it }
-                    AxisSlider("Y", y, -3f, 3f) { y = it }
-                    AxisSlider("Z", z, -3f, 3f) { z = it }
+            if (selectedObject != null) {
+                Text("Editing: ${selectedObject.name}", color = Color.White, fontSize = 11.sp)
+                when (tool) {
+                    "Move" -> {
+                        AxisSlider("X", selectedObject.x, -3f, 3f) { v -> updateSelected { it.copy(x=v) } }
+                        AxisSlider("Y", selectedObject.y, -3f, 3f) { v -> updateSelected { it.copy(y=v) } }
+                        AxisSlider("Z", selectedObject.z, -3f, 3f) { v -> updateSelected { it.copy(z=v) } }
+                    }
+                    "Rotate" -> AxisSlider("Y°", selectedObject.rotation, -180f, 180f) { v -> updateSelected { it.copy(rotation=v) } }
+                    else -> AxisSlider("Uniform", selectedObject.scale, 0.2f, 4f) { v -> updateSelected { it.copy(scale=v) } }
                 }
-                "Rotate" -> {
-                    AxisSlider("X°", rx, -180f, 180f) { rx = it }
-                    AxisSlider("Y°", ry, -180f, 180f) { ry = it }
-                    AxisSlider("Z°", rz, -180f, 180f) { rz = it }
-                }
-                else -> AxisSlider("Uniform", uniformScale, 0.2f, 4f) { uniformScale = it }
+            } else when (tool) {
+                "Move" -> { AxisSlider("X", x, -3f, 3f) { x=it }; AxisSlider("Y", y, -3f, 3f) { y=it }; AxisSlider("Z", z, -3f, 3f) { z=it } }
+                "Rotate" -> { AxisSlider("X°", rx, -180f, 180f) { rx=it }; AxisSlider("Y°", ry, -180f, 180f) { ry=it }; AxisSlider("Z°", rz, -180f, 180f) { rz=it } }
+                else -> AxisSlider("Uniform", uniformScale, 0.2f, 4f) { uniformScale=it }
             }
         }
     }
@@ -238,6 +266,7 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
                     .putFloat("rx", rx).putFloat("ry", ry).putFloat("rz", rz)
                     .putFloat("scale", uniformScale)
                     .putString("model_uri", modelUri)
+                    .putString("objects_json", saveSceneObjects(objects))
                     .apply()
                 projectSaved = true
             },
@@ -251,17 +280,36 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
         }
     }
     Spacer(Modifier.height(10.dp))
-    Text("SCENE OBJECT", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+    Text("SCENE HIERARCHY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Button(onClick = { objects = objects + ScenePrimitive(java.util.UUID.randomUUID().toString(), "Cube ${objects.count { it.type == "cube" } + 1}", "cube", x = (objects.size % 3 - 1) * 0.55f) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
+            Icon(Icons.Default.AddBox, null); Spacer(Modifier.width(4.dp)); Text("Add Cube", fontSize = 11.sp)
+        }
+        Button(onClick = { objects = objects + ScenePrimitive(java.util.UUID.randomUUID().toString(), "Sphere ${objects.count { it.type == "sphere" } + 1}", "sphere", x = (objects.size % 3 - 1) * 0.55f) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel)) {
+            Icon(Icons.Default.Circle, null); Spacer(Modifier.width(4.dp)); Text("Add Sphere", fontSize = 11.sp)
+        }
+    }
     Spacer(Modifier.height(6.dp))
     Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.ViewInAr, tint = Violet, contentDescription = null)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(if (modelUri == null) "NOVA Starter Scene" else "Imported 3D Asset", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("Whole-model transforms • X/Y/Z controls", color = Muted, fontSize = 10.sp)
+        Column(Modifier.padding(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("OBJECTS (${objects.size + 1})", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                if (selectedObject != null) TextButton(onClick = { objects = objects.filterNot { it.id == selectedObjectId }; selectedObjectId = null }) { Text("Delete selected", color = Color(0xFFFF7B86), fontSize = 10.sp) }
             }
-            Icon(Icons.Default.CheckCircle, tint = Cyan, contentDescription = "Loaded")
+            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (selectedObjectId == null) Violet.copy(alpha=.18f) else Color.Transparent).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.ViewInAr, tint = Violet, contentDescription = null); Spacer(Modifier.width(8.dp))
+                Text(if (modelUri == null) "NOVA Starter / Imported Model" else "Imported Model", color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f)); Text("MODEL", color = Muted, fontSize = 9.sp)
+            }
+            objects.forEach { obj ->
+                Surface(onClick = { selectedObjectId = obj.id }, color = if (selectedObjectId == obj.id) Violet.copy(alpha=.22f) else Color.Transparent, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (obj.type == "sphere") Icons.Default.Circle else Icons.Default.ViewInAr, tint = if (selectedObjectId == obj.id) Cyan else Muted, modifier = Modifier.size(18.dp), contentDescription = null)
+                        Spacer(Modifier.width(8.dp)); Text(obj.name, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f)); Text(obj.type.uppercase(), color = Muted, fontSize = 9.sp)
+                    }
+                }
+            }
+            if (objects.isEmpty()) Text("Add a cube or sphere to start a multi-object scene.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(8.dp))
         }
     }
     Spacer(Modifier.height(6.dp))
@@ -284,6 +332,25 @@ private fun AxisSlider(label: String, value: Float, min: Float, max: Float, onVa
 }
 
 @Composable
+private fun loadSceneObjects(raw: String?): List<ScenePrimitive> = runCatching {
+    if (raw.isNullOrBlank()) emptyList() else {
+        val array = JSONArray(raw)
+        (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            ScenePrimitive(o.getString("id"), o.getString("name"), o.getString("type"),
+                o.optDouble("x",0.0).toFloat(), o.optDouble("y",0.0).toFloat(), o.optDouble("z",0.0).toFloat(),
+                o.optDouble("rotation",0.0).toFloat(), o.optDouble("scale",1.0).toFloat())
+        }
+    }
+}.getOrDefault(emptyList())
+
+private fun saveSceneObjects(objects: List<ScenePrimitive>): String = JSONArray().apply {
+    objects.forEach { obj -> put(JSONObject().apply {
+        put("id",obj.id); put("name",obj.name); put("type",obj.type)
+        put("x",obj.x); put("y",obj.y); put("z",obj.z); put("rotation",obj.rotation); put("scale",obj.scale)
+    }) }
+}.toString()
+
 private fun SimpleScreen(title: String, description: String) {
     Text(title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
