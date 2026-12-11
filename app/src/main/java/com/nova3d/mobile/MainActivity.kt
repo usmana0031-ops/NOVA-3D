@@ -57,7 +57,9 @@ private data class ScenePrimitive(
     val rotation: Float = 0f, val scale: Float = 1f, val groupId: String? = null,
     val rotationX: Float = 0f, val rotationZ: Float = 0f,
     val scaleX: Float = 1f, val scaleY: Float = 1f, val scaleZ: Float = 1f,
-    val colorHex: String = "#56D9E8"
+    val colorHex: String = "#56D9E8",
+    val metallic: Float = 0.12f,
+    val roughness: Float = 0.48f
 )
 
 private data class SceneHistorySnapshot(
@@ -664,7 +666,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
                         val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
                         val material = remember(engine, materialLoader, obj.colorHex) {
-                            materialLoader.createColorInstance(novaColor(obj.colorHex), metallic = 0.12f, roughness = 0.48f)
+                            materialLoader.createColorInstance(novaColor(obj.colorHex), metallic = obj.metallic.coerceIn(0f, 1f), roughness = obj.roughness.coerceIn(0.04f, 1f))
                         }
                         if (obj.type == "sphere") {
                             SphereNode(
@@ -779,6 +781,14 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     }
                 }
                 Text(selectedObject.colorHex.uppercase() + "  •  applies to selected objects", color = Muted, fontSize = 9.sp)
+                AxisSlider("Metal", selectedObject.metallic, 0f, 1f) { value ->
+                    val delta = value - selectedObject.metallic
+                    updateSelectedMany { it.copy(metallic = (it.metallic + delta).coerceIn(0f, 1f)) }
+                }
+                AxisSlider("Rough", selectedObject.roughness, 0.04f, 1f) { value ->
+                    val delta = value - selectedObject.roughness
+                    updateSelectedMany { it.copy(roughness = (it.roughness + delta).coerceIn(0.04f, 1f)) }
+                }
                 when (tool) {
                     "Move" -> {
                         AxisSlider("X", selectedObject.x, -3f, 3f) { v -> val d=v-selectedObject.x; updateSelectedMany { it.copy(x=(it.x+d).coerceIn(-3f,3f)) } }
@@ -1007,7 +1017,9 @@ private fun loadSceneObjects(raw: String?): List<ScenePrimitive> = runCatching {
                 o.optDouble("rotation",0.0).toFloat(), o.optDouble("scale",1.0).toFloat(), o.optString("groupId").takeIf { it.isNotBlank() },
                 o.optDouble("rotationX",0.0).toFloat(), o.optDouble("rotationZ",0.0).toFloat(),
                 o.optDouble("scaleX",1.0).toFloat(), o.optDouble("scaleY",1.0).toFloat(), o.optDouble("scaleZ",1.0).toFloat(),
-                o.optString("colorHex", "#56D9E8").takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) } ?: "#56D9E8")
+                o.optString("colorHex", "#56D9E8").takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) } ?: "#56D9E8",
+                o.optDouble("metallic", 0.12).toFloat().coerceIn(0f, 1f),
+                o.optDouble("roughness", 0.48).toFloat().coerceIn(0.04f, 1f))
         }
     }
 }.getOrDefault(emptyList())
@@ -1019,6 +1031,7 @@ private fun saveSceneObjects(objects: List<ScenePrimitive>): String = JSONArray(
         put("rotationX",obj.rotationX); put("rotationZ",obj.rotationZ)
         put("scaleX",obj.scaleX); put("scaleY",obj.scaleY); put("scaleZ",obj.scaleZ)
         put("colorHex",obj.colorHex)
+        put("metallic",obj.metallic); put("roughness",obj.roughness)
     }) }
 }.toString()
 
