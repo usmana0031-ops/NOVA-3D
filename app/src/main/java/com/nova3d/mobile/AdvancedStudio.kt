@@ -610,7 +610,7 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
             if(u>=0f&&v>=0f&&t>=0f) {
                 val z=u*a.third+v*b.third+t*c.third
                 val idx=py*w+px
-                val passesDepth = if(shadowOnly) z >= depth[idx] - 0.001f else z < depth[idx]
+                val passesDepth = if(shadowOnly) depth[idx].isInfinite() || z >= depth[idx] - 0.001f else z < depth[idx]
                 if(passesDepth) {
                     if(!shadowOnly) depth[idx]=z
                     val sampled=if(shadowOnly) AndroidColor.rgb(5,7,12) else if(texture!=null && uvA!=null && uvB!=null && uvC!=null) {
