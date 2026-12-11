@@ -180,10 +180,22 @@ fun UvTextureStudioScreen() {
                 modifier=Modifier.fillMaxWidth()
             ) { Text("Apply UV transform to imported model") }
             OutlinedButton(
-                onClick={pendingUvGlb?.let{saveUvGlb.launch("nova_uv_edited.glb")} ?: run{status="Apply a UV transform before exporting."}},
+                onClick={
+                    runCatching {
+                        val out=ByteArrayOutputStream()
+                        texture.compress(Bitmap.CompressFormat.PNG,100,out)
+                        embedPngTextureInGlb(pendingUvGlb ?: importedUvGlb ?: error("Import a GLB first."),out.toByteArray())
+                    }.onSuccess { pendingUvGlb=it; status="Generated checker PNG embedded as a GLB material on all mesh primitives." }
+                        .onFailure { status="Texture embedding failed: ${it.message}" }
+                },
+                enabled=importedUvGlb!=null,
+                modifier=Modifier.fillMaxWidth()
+            ) { Text("Embed checker texture into imported GLB") }
+            OutlinedButton(
+                onClick={pendingUvGlb?.let{saveUvGlb.launch("nova_uv_textured.glb")} ?: run{status="Apply a UV transform or embed a texture before exporting."}},
                 enabled=pendingUvGlb!=null,
                 modifier=Modifier.fillMaxWidth()
-            ) { Text("Export UV-edited GLB") }
+            ) { Text("Export edited / textured GLB") }
         } }
         Text(status,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
     }
