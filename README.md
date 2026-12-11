@@ -50,7 +50,7 @@ NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose a
 - Imported GLB rendering reads FLOAT/VEC3 POSITION accessors, optional UBYTE/USHORT/UINT indices, parent-child node transforms, and glTF linear-blend skinning from JOINTS_0/WEIGHTS_0 with inverse-bind matrices.
 - Skin attributes support VEC4 UBYTE/USHORT/FLOAT data in the embedded GLB buffer; malformed counts, references, sparse skin attributes and unsupported formats are rejected.
 - Render output is exported as PNG. Skinned pose deformation is evaluated from the joint node transforms present in the imported GLB; this offline still renderer does not yet play the NOVA rig editor timeline against the imported mesh.
-- Imported render currently supports TRIANGLES primitives and base-colour factors. Texture sampling, morph targets, non-triangle primitive modes and physically based environment lighting are not yet included.
+- Imported render currently supports TRIANGLES primitives, base-colour factors and embedded glTF base-colour images with FLOAT/VEC2 TEXCOORD_0 sampling. Texture wrapping is clamped in the offline rasterizer. Morph targets, non-triangle primitive modes, normal/metallic-roughness texture maps and physically based environment lighting are not yet included.
 
 ## Mesh Lab
 
