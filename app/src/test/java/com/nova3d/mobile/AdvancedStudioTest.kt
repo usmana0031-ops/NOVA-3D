@@ -238,7 +238,7 @@ class AdvancedStudioTest {
     }
 
     private fun fixtureRenderGlb(): ByteArray {
-        val json = """{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"translation":[1,0,0]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],"buffers":[{"byteLength":36}]}"""
+        val json = """{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"translation":[1,0,0],"children":[1]},{"mesh":0,"translation":[0,2,0]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],"buffers":[{"byteLength":36}]}"""
         val raw=json.toByteArray(Charsets.UTF_8)
         val jsonChunk=ByteArray((raw.size+3)/4*4){0x20.toByte()}
         System.arraycopy(raw,0,jsonChunk,0,raw.size)
@@ -260,7 +260,8 @@ class AdvancedStudioTest {
         assertEquals(1f,triangles[0].a.first,0.0001f)
         assertEquals(2f,triangles[0].b.first,0.0001f)
         assertEquals(1f,triangles[0].c.first,0.0001f)
-        assertEquals(1f,triangles[0].c.second,0.0001f)
+        assertEquals(2f,triangles[0].a.second,0.0001f)
+        assertEquals(3f,triangles[0].c.second,0.0001f)
     }
 
     @Test fun importedGlbRendererRejectsIncompleteTriangleGeometry() {
