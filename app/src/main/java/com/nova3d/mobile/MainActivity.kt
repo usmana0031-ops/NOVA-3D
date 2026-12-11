@@ -38,6 +38,8 @@ private val Violet = Color(0xFF9274FF)
 private val Cyan = Color(0xFF56D9E8)
 private val Muted = Color(0xFF929AAF)
 
+private data class NovaProject(val id: String, val name: String, val snapshot: String = "", val updatedAt: Long = System.currentTimeMillis())
+
 private data class ScenePrimitive(
     val id: String, val name: String, val type: String,
     val x: Float = 0f, val y: Float = 0f, val z: Float = 0f,
@@ -57,6 +59,29 @@ private fun Nova3DApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val projectPrefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     var modelUri by remember { mutableStateOf<String?>(projectPrefs.getString("model_uri", null)) }
+    var projects by remember { mutableStateOf(loadProjects(projectPrefs.getString("projects_json", null))) }
+    var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
+    var activeProjectName by remember { mutableStateOf(projectPrefs.getString("active_project_name", "Untitled Scene") ?: "Untitled Scene") }
+    fun persistProjects(next: List<NovaProject>) {
+        projects = next
+        projectPrefs.edit().putString("projects_json", saveProjects(next)).apply()
+    }
+    fun openProject(project: NovaProject) {
+        val snapshot = runCatching { JSONObject(project.snapshot) }.getOrNull()
+        if (snapshot != null) {
+            val uri = snapshot.optString("model_uri").takeIf { it.isNotBlank() }
+            projectPrefs.edit().putFloat("x", snapshot.optDouble("x",0.0).toFloat())
+                .putFloat("y", snapshot.optDouble("y",0.0).toFloat()).putFloat("z", snapshot.optDouble("z",0.0).toFloat())
+                .putFloat("rx", snapshot.optDouble("rx",0.0).toFloat()).putFloat("ry", snapshot.optDouble("ry",0.0).toFloat())
+                .putFloat("rz", snapshot.optDouble("rz",0.0).toFloat()).putFloat("scale", snapshot.optDouble("scale",1.0).toFloat())
+                .putString("model_uri", uri).putString("objects_json", snapshot.optString("objects_json","[]")).apply()
+            modelUri = uri
+        }
+        activeProjectId = project.id
+        activeProjectName = project.name
+        projectPrefs.edit().putString("active_project_id",project.id).putString("active_project_name",project.name).apply()
+        selected = "Studio"
+    }
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let {
             runCatching {
@@ -125,11 +150,17 @@ private fun Nova3DApp() {
                 }
 
                 when (selected) {
-                    "Studio" -> StudioScreen(
-                        modelUri = modelUri,
-                        onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }
-                    )
-                    "Projects" -> SimpleScreen("Your projects", "Project save/load is the next workspace milestone.")
+                    "Studio" -> key(activeProjectId) {
+                        StudioScreen(modelUri = modelUri, projectName = activeProjectName,
+                            onSaveProject = { snapshot ->
+                                persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
+                            },
+                            onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) })
+                    }
+                    "Projects" -> ProjectsScreen(projects, activeProjectId,
+                        onCreate = { name -> val p = NovaProject(java.util.UUID.randomUUID().toString(), name); persistProjects(projects + p); openProject(p) },
+                        onOpen = { openProject(it) },
+                        onDelete = { id -> persistProjects(projects.filterNot { it.id == id }) })
                     "Assets" -> SimpleScreen("Asset library", "Import a GLB or glTF model from your device using the Studio button.")
                     else -> SimpleScreen("AI Director", "Scene planning and AI provider integration are not connected yet. Free-first and offline-safe design is planned.")
                 }
@@ -139,7 +170,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -159,7 +190,7 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
         if (index >= 0) objects = objects.toMutableList().also { it[index] = change(it[index]) }
     }
 
-    Text("3D WORKSPACE", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+    Text("PROJECT  /  $projectName", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Scene Editor", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Text("ORBIT • PINCH ZOOM", color = Cyan, fontSize = 9.sp)
@@ -268,6 +299,11 @@ private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
                     .putString("model_uri", modelUri)
                     .putString("objects_json", saveSceneObjects(objects))
                     .apply()
+                val snapshot = JSONObject().apply {
+                    put("x",x); put("y",y); put("z",z); put("rx",rx); put("ry",ry); put("rz",rz)
+                    put("scale",uniformScale); put("model_uri",modelUri ?: ""); put("objects_json",saveSceneObjects(objects))
+                }.toString()
+                onSaveProject(snapshot)
                 projectSaved = true
             },
             modifier = Modifier.weight(1f).height(48.dp),
@@ -349,6 +385,61 @@ private fun saveSceneObjects(objects: List<ScenePrimitive>): String = JSONArray(
         put("x",obj.x); put("y",obj.y); put("z",obj.z); put("rotation",obj.rotation); put("scale",obj.scale)
     }) }
 }.toString()
+
+
+private fun loadProjects(raw: String?): List<NovaProject> = runCatching {
+    if (raw.isNullOrBlank()) emptyList() else {
+        val a = JSONArray(raw)
+        (0 until a.length()).map { i -> val o = a.getJSONObject(i); NovaProject(o.getString("id"),o.getString("name"),o.optString("snapshot",""),o.optLong("updatedAt",0L)) }
+    }
+}.getOrDefault(emptyList())
+
+private fun saveProjects(items: List<NovaProject>): String = JSONArray().apply {
+    items.forEach { p -> put(JSONObject().apply { put("id",p.id); put("name",p.name); put("snapshot",p.snapshot); put("updatedAt",p.updatedAt) }) }
+}.toString()
+
+@Composable
+private fun ProjectsScreen(projects: List<NovaProject>, activeProjectId: String, onCreate: (String) -> Unit, onOpen: (NovaProject) -> Unit, onDelete: (String) -> Unit) {
+    var showCreate by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("My Project") }
+    Text("PROJECT LIBRARY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Your Projects", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Button(onClick = { name = "My Project"; showCreate = true }, colors = ButtonDefaults.buttonColors(containerColor = Violet)) { Icon(Icons.Default.Add,null); Text("New") }
+    }
+    Spacer(Modifier.height(12.dp))
+    if (projects.isEmpty()) {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.FolderOpen,null,tint=Cyan,modifier=Modifier.size(36.dp))
+                Text("No projects yet",color=Color.White,fontWeight=FontWeight.Bold)
+                Text("Create a project, edit the scene, then tap Save Scene.",color=Muted,fontSize=11.sp)
+            }
+        }
+    }
+    projects.sortedByDescending { it.updatedAt }.forEach { p ->
+        Surface(color=Panel,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth().padding(bottom=8.dp)) {
+            Column(Modifier.padding(12.dp)) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Icon(Icons.Default.Folder,null,tint=Cyan)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name,color=Color.White,fontWeight=FontWeight.Bold)
+                        Text(if (p.id==activeProjectId) "CURRENT PROJECT" else "NOVA 3D PROJECT",color=if(p.id==activeProjectId) Cyan else Muted,fontSize=9.sp)
+                    }
+                    IconButton(onClick={onDelete(p.id)}) { Icon(Icons.Default.DeleteOutline,null,tint=Color(0xFFFF7B86)) }
+                }
+                Button(onClick={ { onOpen(p) } },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Violet)) {
+                    Icon(Icons.Default.FolderOpen,null); Spacer(Modifier.width(6.dp)); Text("Open Project")
+                }
+            }
+        }
+    }
+    if (showCreate) AlertDialog(onDismissRequest={showCreate=false},title={Text("Create project")},
+        text={OutlinedTextField(value=name,onValueChange={name=it.take(32)},singleLine=true,label={Text("Project name")})},
+        confirmButton={TextButton(onClick={val n=name.trim(); if(n.isNotEmpty()) onCreate(n); showCreate=false}){Text("Create")}},
+        dismissButton={TextButton(onClick={showCreate=false}){Text("Cancel")}},containerColor=Panel)
+}
 
 @Composable
 private fun SimpleScreen(title: String, description: String) {
