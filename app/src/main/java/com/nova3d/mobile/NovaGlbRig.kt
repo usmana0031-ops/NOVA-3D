@@ -236,3 +236,116 @@ internal fun attachNovaRigToGlb(glbBytes: ByteArray, rig: NovaRigDocument, keyfr
         putInt(binChunk.size).putInt(0x004E4942).put(binChunk)
     }.array()
 }
+
+
+/** Imported glTF skeleton whose joint IDs map back to the source GLB node indices. */
+internal data class NovaImportedSkeleton(
+    val rig: NovaRigDocument,
+    val jointNodeByBoneId: Map<String, Int>
+)
+
+/**
+ * Reads the first glTF skin hierarchy for editing. The current NOVA bone editor
+ * stores one planar Z rotation per joint; reject tilted source joints rather
+ * than silently flattening their original quaternion.
+ */
+internal fun extractNovaImportedSkeleton(glbBytes: ByteArray): NovaImportedSkeleton {
+    val parsed = parseNovaRigGlb(glbBytes)
+    val nodes = parsed.json.optJSONArray("nodes") ?: error("GLB has no node hierarchy.")
+    val skins = parsed.json.optJSONArray("skins") ?: error("This GLB has no imported skeleton / skin.")
+    require(skins.length() > 0) { "This GLB has no imported skeleton / skin." }
+    val joints = skins.getJSONObject(0).optJSONArray("joints")
+        ?: error("The first GLB skin has no joint list.")
+    require(joints.length() in 1..256) { "Imported skeleton must contain between 1 and 256 joints." }
+    val jointIndices = (0 until joints.length()).map { joints.getInt(it) }
+    require(jointIndices.distinct().size == jointIndices.size) { "Imported skin repeats a joint node." }
+    require(jointIndices.all { it in 0 until nodes.length() }) { "Imported skin references a missing node." }
+    val jointSet = jointIndices.toSet()
+    val parentByJoint = mutableMapOf<Int, Int>()
+    for (parentIndex in 0 until nodes.length()) {
+        val children = nodes.getJSONObject(parentIndex).optJSONArray("children") ?: continue
+        for (i in 0 until children.length()) {
+            val child = children.getInt(i)
+            if (child in jointSet) {
+                require(parentByJoint.put(child, parentIndex) == null) { "Imported joint has more than one parent." }
+            }
+        }
+    }
+    val roots = jointIndices.filter { parentByJoint[it] !in jointSet }
+    require(roots.isNotEmpty()) { "Imported skeleton has no root joint." }
+    val syntheticRootId = "nova_imported_skeleton_root"
+    val needsSyntheticRoot = roots.size > 1
+    val jointNodeByBoneId = linkedMapOf<String, Int>()
+    val bones = mutableListOf<NovaBone>()
+    if (needsSyntheticRoot) bones += NovaBone(syntheticRootId, "Imported Skeleton Root", null, 0f, 0f, 0f)
+    jointIndices.forEach { nodeIndex ->
+        val node = nodes.getJSONObject(nodeIndex)
+        require(!node.has("matrix")) { "Joint node $nodeIndex uses a matrix transform; TRS conversion is required before editing." }
+        val translation = node.optJSONArray("translation") ?: JSONArray()
+        val rotation = node.optJSONArray("rotation") ?: JSONArray().put(0).put(0).put(0).put(1)
+        val qx = rotation.optDouble(0, 0.0)
+        val qy = rotation.optDouble(1, 0.0)
+        val qz = rotation.optDouble(2, 0.0)
+        val qw = rotation.optDouble(3, 1.0)
+        require(kotlin.math.abs(qx) < 0.001 && kotlin.math.abs(qy) < 0.001) {
+            "Joint '\${node.optString("name", "Node $nodeIndex")}' has X/Y rotation. The current NOVA imported-skeleton editor supports Z-axis joint rotation only."
+        }
+        val yaw = Math.toDegrees(2.0 * kotlin.math.atan2(qz, qw)).toFloat()
+        val id = "glb_node_$nodeIndex"
+        val sourceName = node.optString("name").ifBlank { "Joint $nodeIndex" }
+        val boneName = "$sourceName #$nodeIndex"
+        val parentNode = parentByJoint[nodeIndex]?.takeIf { it in jointSet }
+        val parentId = when {
+            parentNode != null -> "glb_node_$parentNode"
+            needsSyntheticRoot -> syntheticRootId
+            else -> null
+        }
+        bones += NovaBone(
+            id, boneName, parentId,
+            translation.optDouble(0, 0.0).toFloat(),
+            translation.optDouble(1, 0.0).toFloat(),
+            translation.optDouble(2, 0.0).toFloat(),
+            yaw
+        )
+        jointNodeByBoneId[id] = nodeIndex
+    }
+    val rig = NovaRigDocument(bones, emptyMap())
+    require(rig.validate().isEmpty()) { rig.validate().joinToString() }
+    return NovaImportedSkeleton(rig, jointNodeByBoneId)
+}
+
+/** Writes an edited imported-skeleton pose back to the original GLB node transforms. */
+internal fun applyNovaImportedSkeletonFrame(
+    glbBytes: ByteArray,
+    rig: NovaRigDocument,
+    jointNodeByBoneId: Map<String, Int>,
+    keyframes: List<NovaRigKeyframe>,
+    frame: Int
+): ByteArray {
+    val posed = evaluateNovaRigDocumentAtFrame(rig, keyframes, frame)
+    require(jointNodeByBoneId.keys.all { id -> posed.bones.any { it.id == id } }) {
+        "Imported skeleton mapping does not match the edited rig."
+    }
+    val parsed = parseNovaRigGlb(glbBytes)
+    val nodes = parsed.json.optJSONArray("nodes") ?: error("GLB has no node hierarchy.")
+    posed.bones.forEach { bone ->
+        val nodeIndex = jointNodeByBoneId[bone.id] ?: return@forEach
+        require(nodeIndex in 0 until nodes.length()) { "Imported joint node index is no longer valid." }
+        val node = nodes.getJSONObject(nodeIndex)
+        require(!node.has("matrix")) { "Imported joint '\${bone.name}' now uses a matrix transform." }
+        node.put("translation", JSONArray().put(bone.x).put(bone.y).put(bone.z))
+        val half = Math.toRadians(bone.rotation.toDouble()) / 2.0
+        node.put("rotation", JSONArray().put(0.0).put(0.0).put(sin(half)).put(cos(half)))
+    }
+    val raw = parsed.json.toString().toByteArray(Charsets.UTF_8)
+    val jsonChunk = ByteArray((raw.size + 3) / 4 * 4) { 0x20.toByte() }
+    System.arraycopy(raw, 0, jsonChunk, 0, raw.size)
+    val binaryChunk = ByteArray((parsed.binary.size + 3) / 4 * 4)
+    System.arraycopy(parsed.binary, 0, binaryChunk, 0, parsed.binary.size)
+    val total = 12 + 8 + jsonChunk.size + (if (parsed.binary.isNotEmpty()) 8 + binaryChunk.size else 0)
+    return ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN).apply {
+        putInt(0x46546C67).putInt(2).putInt(total)
+        putInt(jsonChunk.size).putInt(0x4E4F534A).put(jsonChunk)
+        if (parsed.binary.isNotEmpty()) putInt(binaryChunk.size).putInt(0x004E4942).put(binaryChunk)
+    }.array()
+}
