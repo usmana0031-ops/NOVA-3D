@@ -782,7 +782,17 @@ private fun Nova3DApp() {
 
                 when (selected) {
                     "Studio" -> key(activeProjectId) {
-                        StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null }, projectName = activeProjectName,
+                        StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null },
+                            onPreviewInFilament = { bytes ->
+                                previewScope.launch {
+                                    val previewFile = withContext(Dispatchers.IO) {
+                                        java.io.File(context.cacheDir, "nova_mesh_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
+                                    }
+                                    rigPreviewUri = Uri.fromFile(previewFile).toString()
+                                    selected = "Studio"
+                                }
+                            },
+                            projectName = activeProjectName,
                             onSaveProject = { snapshot ->
                                 persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
                             },
@@ -830,7 +840,15 @@ private fun Nova3DApp() {
                             }
                         })
                     "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; projectPrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
-                    "Mesh Lab" -> MeshWorkbenchScreen()
+                    "Mesh Lab" -> MeshWorkbenchScreen(onPreviewInFilament = { bytes ->
+                        previewScope.launch {
+                            val previewFile = withContext(Dispatchers.IO) {
+                                java.io.File(context.cacheDir, "nova_workbench_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
+                            }
+                            rigPreviewUri = Uri.fromFile(previewFile).toString()
+                            selected = "Studio"
+                        }
+                    })
                     "Advanced" -> AdvancedToolsScreen(loadSceneObjects(projectPrefs.getString("objects_json", null)), onPreviewInFilament = { bytes ->
                         previewScope.launch {
                             val previewFile = withContext(Dispatchers.IO) {
@@ -866,7 +884,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, onPreviewInFilament: (ByteArray) -> Unit, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     var workspacePanel by remember { mutableStateOf("Models") }
     var showMoreTools by remember { mutableStateOf(false) }
@@ -2132,7 +2150,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
                 Icon(Icons.Default.Build, null, modifier = Modifier.size(15.dp)); Text("Mesh Lab", fontSize = 10.sp)
             }
         }
-        NovaMeshLabPanel(selectedObject = selectedObject, visible = meshLabOpen, onClose = { meshLabOpen = false })
+        NovaMeshLabPanel(selectedObject = selectedObject, visible = meshLabOpen, onClose = { meshLabOpen = false }, onPreviewInFilament = onPreviewInFilament)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = {
                 val targets = expandedSelection()
