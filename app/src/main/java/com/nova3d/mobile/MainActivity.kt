@@ -331,7 +331,6 @@ private fun AxisSlider(label: String, value: Float, min: Float, max: Float, onVa
     }
 }
 
-@Composable
 private fun loadSceneObjects(raw: String?): List<ScenePrimitive> = runCatching {
     if (raw.isNullOrBlank()) emptyList() else {
         val array = JSONArray(raw)
@@ -351,6 +350,7 @@ private fun saveSceneObjects(objects: List<ScenePrimitive>): String = JSONArray(
     }) }
 }.toString()
 
+@Composable
 private fun SimpleScreen(title: String, description: String) {
     Text(title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
     Spacer(Modifier.height(8.dp))
