@@ -26,6 +26,8 @@ class NovaCityGeneratorTest {
   val halfWidth=settings.widthBlocks*7.2f/2f
   val halfDepth=settings.depthBlocks*7.2f/2f
   assertTrue(structures.all{ kotlin.math.abs(it.x)<halfWidth && kotlin.math.abs(it.z)<halfDepth })
+  val roads=world.objects.filter{it.name.startsWith("Road ") || it.name.startsWith("Cross Street")}
+  assertTrue(roads.all{ kotlin.math.abs(it.x)<=halfWidth+0.01f && kotlin.math.abs(it.z)<=halfDepth+0.01f })
  }
  @Test fun defaultCityCountExpandsGridToFitAllBuildings(){
   val settings=NovaCityGenerator().settingsFromPrompt("Create a huge city")
