@@ -17,6 +17,23 @@ class EditableMeshTest {
         assertTrue("Every edge in a closed cube-derived mesh must be used twice: $edgeUse",
             edgeUse.values.all { it == 2 })
     }
+    @Test fun pbrMaterialPresetsSetExpectedMetallicAndRoughness() {
+        val source = ScenePrimitive(id="test", name="Test", type="cube")
+        val metal = applyMaterialPreset(source, "Metal")
+        val plastic = applyMaterialPreset(source, "Plastic")
+        val matte = applyMaterialPreset(source, "Matte")
+        val ceramic = applyMaterialPreset(source, "Ceramic")
+        val rubber = applyMaterialPreset(source, "Rubber")
+        val glass = applyMaterialPreset(source, "Glass Look")
+        assertEquals(0.92f, metal.metallic, 0.0001f)
+        assertEquals(0.22f, metal.roughness, 0.0001f)
+        assertEquals(0.08f, plastic.metallic, 0.0001f)
+        assertEquals(0.88f, matte.roughness, 0.0001f)
+        assertEquals(0.18f, ceramic.roughness, 0.0001f)
+        assertEquals(0.96f, rubber.roughness, 0.0001f)
+        assertEquals(0.06f, glass.roughness, 0.0001f)
+        assertEquals(source, applyMaterialPreset(source, "unknown"))
+    }
     @Test fun directorBuildsEditableCharacterSceneOffline() {
         val scene = generateDirectorScene("Create a red robot character")
         assertTrue(scene.size >= 10)
