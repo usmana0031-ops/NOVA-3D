@@ -33,7 +33,9 @@ class NovaRigPoseEvaluatorTest {
         val posedJoint = findJoint(readJson(posed), "Joint").getJSONArray("rotation")
         assertEquals(kotlin.math.sin(Math.toRadians(22.5)), posedJoint.getDouble(2), 0.00001)
         assertEquals(kotlin.math.cos(Math.toRadians(22.5)), posedJoint.getDouble(3), 0.00001)
-        assertTrue(findJoint(readJson(bound), "Joint").optJSONArray("rotation") == null)
+        val originalJoint = findJoint(readJson(bound), "Joint").getJSONArray("rotation")
+        assertEquals(0.0, originalJoint.getDouble(2), 0.00001)
+        assertEquals(1.0, originalJoint.getDouble(3), 0.00001)
     }
     @Test fun poseExportRejectsUnboundGlbAndUnknownBone() {
         val rig = NovaRigDocument.humanoid()
