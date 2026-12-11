@@ -334,6 +334,13 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         if (targets.isEmpty()) return
         objects = objects.map { if (it.id in targets) change(it) else it }
     }
+    fun selectObjectGroup(id: String) {
+        val tapped = objects.firstOrNull { it.id == id } ?: return
+        val linkedIds = if (tapped.groupId == null) setOf(id)
+            else objects.filter { it.groupId == tapped.groupId }.map { it.id }.toSet()
+        selectedObjectIds = linkedIds
+        selectedObjectId = id
+    }
     fun toggleObjectSelection(id: String) {
         val tapped = objects.firstOrNull { it.id == id } ?: return
         val linkedIds = if (tapped.groupId == null) setOf(id)
@@ -388,8 +395,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         val tappedId = node?.name
                         val match = objects.firstOrNull { it.id == tappedId }
                         if (match != null) {
-                            selectedObjectIds = setOf(match.id)
-                            selectedObjectId = match.id
+                            selectObjectGroup(match.id)
                         } else if (node == null) {
                             selectedObjectIds = emptySet()
                             selectedObjectId = null
