@@ -239,6 +239,78 @@ private fun exportNovaPrimitivesToObj(objects: List<ScenePrimitive>): String {
     return out.toString()
 }
 
+private fun generateDirectorScene(prompt: String): List<ScenePrimitive> {
+    val text = prompt.lowercase()
+    val result = mutableListOf<ScenePrimitive>()
+    fun add(name: String, type: String, x: Float, y: Float, z: Float,
+            sx: Float = 1f, sy: Float = 1f, sz: Float = 1f, color: String = "#56D9E8",
+            metallic: Float = 0.12f, roughness: Float = 0.48f) {
+        result += ScenePrimitive(
+            id = java.util.UUID.randomUUID().toString(), name = name, type = type,
+            x = x, y = y, z = z, scaleX = sx, scaleY = sy, scaleZ = sz,
+            colorHex = color, metallic = metallic, roughness = roughness
+        )
+    }
+    when {
+        listOf("city", "cityscape", "skyscraper", "buildings").any(text::contains) -> {
+            add("City Ground", "cube", 0f, -0.58f, 0f, 4.8f, 0.12f, 4.8f, "#252B3B")
+            val palette = listOf("#53657F", "#53657F", "#9274FF", "#56D9E8", "#252B3B")
+            for (row in 0..2) for (col in 0..2) {
+                val height = 0.8f + ((row * 3 + col) % 4) * 0.34f
+                add("Tower ${row * 3 + col + 1}", "cube", (col - 1) * 1.25f, -0.5f + height / 2f, (row - 1) * 1.25f,
+                    0.72f, height, 0.72f, palette[(row + col) % palette.size], 0.32f, 0.38f)
+            }
+            for (i in 0..5) add("Street Light ${i + 1}", "cylinder", -2.1f + i * 0.84f, -0.05f, 2.05f, 0.045f, 0.55f, 0.045f, "#FFC66D", 0.65f, 0.25f)
+        }
+        listOf("room", "interior", "bedroom", "office", "studio").any(text::contains) -> {
+            add("Floor", "cube", 0f, -0.62f, 0f, 4.2f, 0.12f, 4.2f, "#53657F")
+            add("Back Wall", "cube", 0f, 0.65f, -2.02f, 4.2f, 2.5f, 0.12f, "#252B3B")
+            add("Left Wall", "cube", -2.02f, 0.65f, 0f, 0.12f, 2.5f, 4.2f, "#343D52")
+            add("Desk Top", "cube", 0f, -0.02f, -0.72f, 1.8f, 0.12f, 0.82f, "#9274FF", 0.25f, 0.42f)
+            for (x in listOf(-0.76f, 0.76f)) for (z in listOf(-1.02f, -0.42f))
+                add("Desk Leg", "cube", x, -0.34f, z, 0.09f, 0.58f, 0.09f, "#53657F", 0.55f, 0.3f)
+            add("Display", "cube", 0f, 0.48f, -1.15f, 0.9f, 0.58f, 0.08f, "#090B13", 0.35f, 0.2f)
+            add("Chair Seat", "cube", 0f, -0.18f, 0.55f, 0.82f, 0.12f, 0.72f, "#FF6677")
+            add("Chair Back", "cube", 0f, 0.32f, 0.88f, 0.82f, 0.72f, 0.12f, "#FF6677")
+        }
+        listOf("nature", "forest", "garden", "tree", "park").any(text::contains) -> {
+            add("Terrain", "cube", 0f, -0.62f, 0f, 4.8f, 0.12f, 4.8f, "#65D68A")
+            for (i in 0..4) {
+                val x = (i - 2) * 0.82f
+                val z = if (i % 2 == 0) -0.7f else 0.65f
+                add("Tree Trunk ${i + 1}", "cylinder", x, -0.05f, z, 0.16f, 1.05f, 0.16f, "#A8754F")
+                add("Tree Crown ${i + 1}", "sphere", x, 0.68f, z, 0.72f, 0.78f, 0.72f, if (i % 2 == 0) "#65D68A" else "#3EAE79")
+            }
+            for (i in 0..3) add("Garden Rock ${i + 1}", "sphere", -1.5f + i, -0.43f, 1.45f, 0.28f, 0.18f, 0.24f, "#929AAF")
+        }
+        listOf("product", "product shot", "showcase", "bottle", "phone").any(text::contains) -> {
+            add("Display Plinth", "cylinder", 0f, -0.42f, 0f, 1.15f, 0.22f, 1.15f, "#53657F", 0.7f, 0.22f)
+            if (text.contains("bottle")) {
+                add("Bottle Body", "cylinder", 0f, 0.35f, 0f, 0.48f, 1.25f, 0.48f, "#56D9E8", 0.72f, 0.18f)
+                add("Bottle Neck", "cylinder", 0f, 1.08f, 0f, 0.2f, 0.28f, 0.2f, "#E8EDF7", 0.8f, 0.15f)
+            } else {
+                add("Hero Product", "cube", 0f, 0.45f, 0f, 0.9f, 1.35f, 0.34f, "#252B3B", 0.68f, 0.2f)
+                add("Product Screen", "cube", 0f, 0.48f, 0.19f, 0.72f, 1.05f, 0.035f, "#56D9E8", 0.35f, 0.18f)
+            }
+            add("Accent Sphere", "sphere", 1.1f, 0.25f, 0.25f, 0.28f, 0.28f, 0.28f, "#FFC66D", 0.7f, 0.2f)
+        }
+        else -> {
+            add("Stage Base", "cube", 0f, -0.58f, 0f, 3.8f, 0.14f, 3.8f, "#252B3B")
+            for (i in 0..3) {
+                val angle = i * (Math.PI / 2.0)
+                val px = (1.05 * kotlin.math.cos(angle)).toFloat()
+                val pz = (1.05 * kotlin.math.sin(angle)).toFloat()
+                add("Floating Form ${i + 1}", if (i % 2 == 0) "cube" else "sphere",
+                    px, 0.1f + i * 0.18f, pz, 0.58f, 0.58f + i * 0.12f, 0.58f,
+                    listOf("#56D9E8", "#9274FF", "#FF6677", "#FFC66D")[i], 0.42f, 0.28f)
+            }
+            add("Center Column", "cylinder", 0f, 0.12f, 0f, 0.28f, 1.2f, 0.28f, "#E8EDF7", 0.55f, 0.22f)
+            add("Top Accent", "cone", 0f, 0.88f, 0f, 0.52f, 0.6f, 0.52f, "#9274FF", 0.4f, 0.25f)
+        }
+    }
+    return result
+}
+
 private data class SceneHistorySnapshot(
     val x: Float, val y: Float, val z: Float,
     val rx: Float, val ry: Float, val rz: Float,
@@ -324,6 +396,8 @@ private fun Nova3DApp() {
     var projectIoMessage by remember { mutableStateOf<String?>(null) }
     var pendingProjectExport by remember { mutableStateOf<String?>(null) }
     var pendingObjExport by remember { mutableStateOf<String?>(null) }
+    var directorPrompt by remember { mutableStateOf("") }
+    var directorRequestId by remember { mutableIntStateOf(0) }
     val exportObj = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/obj")) { uri: Uri? ->
         if (uri != null) {
             val result = runCatching {
@@ -455,6 +529,8 @@ private fun Nova3DApp() {
                                 exportProject.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.nova3d.json")
                             },
                             onImportProject = { importProject.launch(arrayOf("application/json", "text/json")) },
+                            sceneRequestId = directorRequestId,
+                            scenePrompt = directorPrompt,
                             onExportObj = { content ->
                                 pendingObjExport = content
                                 exportObj.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.obj")
@@ -478,8 +554,8 @@ private fun Nova3DApp() {
                                 openProject(nextProject)
                             }
                         })
-                    "Assets" -> SimpleScreen("Asset library", "Import a GLB or glTF model from your device using the Studio button.")
-                    else -> SimpleScreen("AI Director", "Scene planning and AI provider integration are not connected yet. Free-first and offline-safe design is planned.")
+                    "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; projectPrefs.edit().remove("model_uri").apply() })
+                    else -> DirectorScreen(onGenerate = { prompt -> directorPrompt = prompt; directorRequestId++; selected = "Studio" })
                 }
             }
         }
@@ -505,7 +581,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId: Int, scenePrompt: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -638,6 +714,17 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     }
     var selectedObjectId by remember { mutableStateOf<String?>(null) }
     var selectedObjectIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(sceneRequestId) {
+        if (sceneRequestId > 0) {
+            val generated = generateDirectorScene(scenePrompt)
+            objects = objects + generated
+            selectedObjectId = generated.lastOrNull()?.id
+            selectedObjectIds = generated.lastOrNull()?.let { setOf(it.id) } ?: emptySet()
+            animationPlaying = false
+            timelineFrame = 0
+            animationStatus = "Generated ${generated.size} editable objects from your offline scene brief."
+        }
+    }
     var gizmoLastX by remember { mutableFloatStateOf(0f) }
     var gizmoLastY by remember { mutableFloatStateOf(0f) }
     // Preserve sub-step drag movement so snapped transforms respond to slow gestures.
@@ -1568,6 +1655,88 @@ private fun ProjectsScreen(projects: List<NovaProject>, activeProjectId: String,
         text={OutlinedTextField(value=name,onValueChange={name=it.take(32)},singleLine=true,label={Text("Project name")})},
         confirmButton={TextButton(onClick={val n=name.trim(); if(n.isNotEmpty()) onCreate(n); showCreate=false}){Text("Create")}},
         dismissButton={TextButton(onClick={showCreate=false}){Text("Cancel")}},containerColor=Panel)
+}
+
+
+@Composable
+private fun AssetsScreen(modelUri: String?, onImport: () -> Unit, onClear: () -> Unit) {
+    Text("ASSET LIBRARY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+    Text("Your 3D assets", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(10.dp))
+    Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Icon(Icons.Default.ViewInAr, null, tint = Cyan, modifier = Modifier.size(32.dp))
+            Spacer(Modifier.height(8.dp))
+            Text("Imported model", color = Color.White, fontWeight = FontWeight.Bold)
+            if (modelUri.isNullOrBlank()) {
+                Text("No external model is linked to this project yet.", color = Muted, fontSize = 12.sp)
+            } else {
+                val displayName = runCatching { Uri.parse(modelUri).lastPathSegment ?: "Imported 3D model" }.getOrDefault("Imported 3D model")
+                Text(displayName, color = Cyan, fontSize = 12.sp)
+                Text("The source file remains on this device. Keep it available when reopening or moving the project.", color = Muted, fontSize = 10.sp)
+                TextButton(onClick = onClear) { Text("Remove model link", color = Color(0xFFFF7B86)) }
+            }
+            Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
+                Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(7.dp)); Text(if (modelUri.isNullOrBlank()) "Import GLB / glTF" else "Import another model")
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("BUILT-IN PRIMITIVES", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("Cube • Sphere • Cylinder • Cone", color = Color.White, fontSize = 13.sp)
+            Text("Add and edit these from Studio. Each primitive supports transform, visibility, grouping and material colour/metallic/roughness controls.", color = Muted, fontSize = 11.sp)
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Text("Supported imports: GLB and glTF. Imported model node editing, texture/UV editing and a multi-asset browser are still under development.", color = Muted, fontSize = 10.sp)
+}
+
+@Composable
+private fun DirectorScreen(onGenerate: (String) -> Unit) {
+    var prompt by remember { mutableStateOf("Create a futuristic neon city with tall buildings") }
+    val presets = listOf(
+        "Futuristic city" to "Create a futuristic neon city with tall buildings",
+        "Modern office" to "Create a modern office room interior with a desk and display",
+        "Green forest" to "Create a green nature forest with trees and rocks",
+        "Product showcase" to "Create a premium product showcase with a bottle on a plinth",
+        "Abstract art" to "Create an abstract geometric art installation"
+    )
+    Text("NOVA DIRECTOR", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+    Text("Scene generator", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Spacer(Modifier.height(6.dp))
+    Text("Turn a short brief into editable 3D primitive objects. This generator runs locally and works offline; it is not a connected generative-AI model.", color = Muted, fontSize = 11.sp)
+    Spacer(Modifier.height(14.dp))
+    Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Text("SCENE BRIEF", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = prompt, onValueChange = { prompt = it.take(240) },
+                modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 5,
+                label = { Text("Describe the 3D scene") },
+                placeholder = { Text("Example: a forest with five trees and rocks") }
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("QUICK START", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            presets.forEach { (label, value) ->
+                TextButton(onClick = { prompt = value }, modifier = Modifier.fillMaxWidth()) {
+                    Text(label, color = Color.White, modifier = Modifier.weight(1f))
+                    Icon(Icons.Default.ArrowForward, null, tint = Cyan)
+                }
+            }
+            Button(
+                onClick = { if (prompt.isNotBlank()) onGenerate(prompt.trim()) },
+                enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Violet)
+            ) {
+                Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Generate editable scene")
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Text("Generated objects are added to the current project. You can select, rename, duplicate, group, transform and recolour them in Studio.", color = Muted, fontSize = 10.sp)
 }
 
 @Composable
