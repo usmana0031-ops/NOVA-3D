@@ -18,8 +18,11 @@ internal class NovaCityGenerator {
   val time=when { "night" in t||"raat" in t->NovaTimeOfDay.NIGHT; "sunset" in t||"evening" in t||"shaam" in t->NovaTimeOfDay.SUNSET; else->NovaTimeOfDay.DAY }
   val terrain=when { "mountain" in t||"pahar" in t->NovaTerrainStyle.MOUNTAIN; "hill" in t->NovaTerrainStyle.HILLS
    "desert" in t||"sehra" in t->NovaTerrainStyle.DESERT; "forest" in t||"jungle" in t->NovaTerrainStyle.FOREST; else->NovaTerrainStyle.FLAT }
+  val buildingCount=(count ?: if(natural) 8 else size*size*2).coerceIn(1,160)
+  val columns=if(natural) size else kotlin.math.ceil(kotlin.math.sqrt(buildingCount.toDouble())).toInt()
+  val rows=if(natural) size else kotlin.math.ceil(buildingCount.toDouble()/columns).toInt()
   return NovaWorldSettings(if(natural) NovaWorldKind.NATURAL_ENVIRONMENT else NovaWorldKind.CITY,
-   size,size,count ?: if(natural) 8 else size*size*2,
+   columns,rows,buildingCount,
    if("no traffic" in t||"without cars" in t) 0 else size*2,if(natural) 2 else size.coerceAtMost(4),
    weather=weather,timeOfDay=time,terrain=terrain).normalized()
  }
@@ -73,7 +76,7 @@ internal class NovaCityGenerator {
      val z=(((i*53)%97)/96f-.5f)*span
      particle("Rain drop "+(i+1),"cylinder",x,y,z,.018f,.34f,.018f,"#8CC9F4",-12f)
     }
-    warnings+="Rain is represented by editable static particle geometry; animated weather simulation is not enabled."
+    warnings+="Rain uses editable particle geometry with looping vertical animation in the native Studio viewport; volumetric precipitation remains unsupported."
    }
    NovaWeather.SNOW -> {
     for(i in 0 until 64) {
@@ -82,7 +85,7 @@ internal class NovaCityGenerator {
      val z=(((i*53)%97)/96f-.5f)*span
      particle("Snow flake "+(i+1),"sphere",x,y,z,.055f,.055f,.055f,"#F2F7FF")
     }
-    warnings+="Snow is represented by editable static particle geometry; animated weather simulation is not enabled."
+    warnings+="Snow uses editable particle geometry with looping vertical animation in the native Studio viewport; volumetric precipitation remains unsupported."
    }
   }
   if(s.timeOfDay!=NovaTimeOfDay.DAY) warnings+="Sunset/night palette and celestial object are applied; dynamic sky illumination and shadows remain renderer-dependent."
