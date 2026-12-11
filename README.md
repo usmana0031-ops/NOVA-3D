@@ -17,49 +17,60 @@ NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose a
 - Configurable three-point studio lighting rig: warm key-light toggle/intensity, cool fill light and violet rim light, with fill/rim preferences persisted locally.
 - Multi-project local library, scene snapshots and debounced auto-save.
 - Session Undo/Redo history (up to 40 steps).
-- Portable NOVA project JSON import/export, including animation keyframes.\n- Wavefront OBJ mesh export for visible NOVA-created cube, sphere, cylinder and cone primitives, including their world transforms.
-- Native GLB 2.0 export for visible NOVA-created primitives, with baked world transforms, triangle normals and per-object PBR base-colour/metallic/roughness materials. Imported GLB assets are not merged into this export yet.
+- Portable NOVA project JSON import/export, including primitive and camera animation keyframes.
+- Wavefront OBJ mesh export for visible NOVA-created cube, sphere, cylinder and cone primitives, including their world transforms.
+- Native GLB 2.0 export for visible NOVA-created primitives, with baked world transforms, triangle normals and per-object PBR base-colour/metallic/roughness materials.
+- Imported binary GLB full-scene export: preserves the imported node hierarchy, applies saved imported-node TRS edits, and appends NOVA-created visible primitives without flattening the imported scene.
+- Imported GLB hierarchy editing: node visibility, translation, Euler rotation and per-axis scale controls, with saved node edits.
 - 30 FPS, 120-frame (4-second) transform keyframe timeline for NOVA-created primitives, with linear interpolation, play, pause, stop, clear, clickable frame markers, per-frame key deletion and project persistence.
-- GitHub Actions debug APK build and artifact upload.
+- GitHub Actions unit-test, debug APK build and artifact upload workflow.
 
-## Additional offline mesh operations
+## UV and texture studio
 
-Mesh Lab also includes axis-based mesh reflection (X/Y/Z) with face-winding correction and merge-by-distance cleanup for coincident vertices. These operations use the same validated mesh history and can be undone. Automated tests cover reflected closed topology, duplicate-vertex remapping, and polygon triangulation.
+- Editable normalized UV atlas points and face layout, with JSON export.
+- Offline procedural checker texture generation and PNG export.
+- Imported binary GLB UV editing for TEXCOORD_0 accessors using FLOAT/VEC2 data, with U/V scale and offset controls.
+- UV-edited GLB export.
+- Generated checker PNG embedding into imported GLB as a glTF image, sampler, texture and PBR material; the generated material is assigned to each mesh primitive.
+- UV editing validates accessor types, byte strides and buffer-view bounds. Sparse UV accessors and non-FLOAT UV formats are not supported.
 
-## Mesh Lab (new offline modelling kernel)
+## Advanced rigging and skeletal animation
+
+- Editable NOVA humanoid bone hierarchy, local bone pose controls, vertex skin weights and two-bone IK solver.
+- Rig JSON import/export with hierarchy and weight validation; exported weights are normalized.
+- Imported binary GLB skin binding writes glTF JOINTS_0, WEIGHTS_0, skin joint nodes and inverse-bind matrices.
+- Bone rotation keyframe timeline with frame scrubbing, pose application, linear interpolation and 30 FPS glTF animation export.
+- Rig binding currently requires one root bone, one embedded GLB binary buffer, FLOAT POSITION accessors and mesh primitives sharing one vertex count. Imported meshes with different vertex counts, sparse attributes or external .gltf buffers are rejected with an explanatory error.
+- The exported GLB contains skin and rotation animation data. Live skin deformation and skeletal playback are not yet previewed in the Filament viewport.
+
+## Offline rendering
+
+- CPU still renderer with depth-tested triangle rasterization, directional lighting, exposure and ambient-light controls.
+- Renders NOVA-created primitives and imported GLB triangle meshes.
+- Imported GLB rendering reads FLOAT/VEC3 POSITION accessors, optional UBYTE/USHORT/UINT indices, and parent-child node transforms.
+- Render output is exported as PNG.
+- Imported render currently supports TRIANGLES primitives and base-colour factors. Texture sampling, skin deformation, morph targets, non-triangle primitive modes and physically based environment lighting are not yet included.
+
+## Mesh Lab
 
 - Polygon mesh data model with vertex/face topology validation.
 - Face extrusion and inset replace the source polygon with side walls and a cap, avoiding the internal overlapping face that previously made the result non-manifold.
 - Face fan subdivision, selected-face triangulation, face-normal flipping, Laplacian smoothing, OBJ import/export (including slash-form and negative face indices) and a 20-step operation undo stack.
-- Automated unit tests verify closed-edge manifold topology after cube-face extrusion, inset, triangulation and normal flipping, alongside OBJ import/export (including negative indices), cube validity, subdivision and smoothing.
+- Axis-based mesh reflection (X/Y/Z) with face-winding correction and merge-by-distance cleanup for coincident vertices.
+- Automated unit tests verify closed-edge manifold topology after cube-face extrusion, inset, triangulation and normal flipping, alongside OBJ import/export, duplicate-vertex remapping, cube validity, subdivision and smoothing.
 - OBJ saving is exposed through Android's document picker.
-- Current limitation: Mesh Lab is a separate modelling workbench; it is not yet wired into the Filament viewport or imported GLB node graph. Face selection is currently stepped through Previous/Next controls rather than selected directly in a 3D mesh viewport.
+- Current limitation: Mesh Lab remains a separate modelling workbench; it is not yet wired into the Filament viewport or imported GLB node graph. Face selection is stepped through Previous/Next controls rather than selected directly in a 3D mesh viewport.
 
 ## Director and asset-library scope
 
-The Director currently maps a short text brief to a small set of procedural primitive layouts (city, room, nature, product and abstract). It runs offline and does not call a cloud AI provider or generate detailed meshes. The Asset Library currently manages the single imported GLB/glTF model link for the active project and documents built-in primitives; it is not yet a multi-asset catalogue.
-
-## Animation limitations
-
-The current timeline animates transforms of NOVA-created primitive objects. It does not yet animate internal nodes in imported GLB/glTF models, skeletal rigs, blend shapes, cameras or lights. It is a starter keyframe system, not a full professional nonlinear animation editor.
+The Director currently maps a short text brief to a small set of procedural primitive layouts (city, room, nature, product and abstract). It runs offline and does not call a cloud AI provider or generate detailed meshes. The Asset Library currently manages the imported GLB/glTF model link for the active project and documents built-in primitives; it is not yet a multi-asset catalogue.
 
 ## Project file format and asset portability
 
-A `.nova3d.json` file contains project name, scene transforms, primitive data, lighting settings and animation keyframes. Imported GLB/glTF files are selected from Android storage and referenced by a device content URI; the source model file itself is **not embedded** in the project JSON. When moving a project to another device, copy the original model separately and import it again.
-
-## Remaining development
-
-- Accurate camera-space axis projection and drag math for all gizmos.
-- Editable hierarchy and transforms inside imported GLB/glTF files.
-- Texture maps, UV controls, PBR material slots and material/asset browser.
-- Multiple lights, environment maps, shadows and render-quality controls.
-- Animation tracks, imported-rig support and timeline scrubbing polish.
-- Imported GLB/GLTF internal-node editing and export are not yet implemented. OBJ export currently includes NOVA-created primitives only; imported models and material textures are excluded.\n- Native GLB/GLTF scene export and video rendering pipeline.
-- A true generative-AI Director provider or on-device model; the current Director is a deterministic offline procedural scene builder, not an LLM/image-to-3D service.
-- Automated unit/UI/instrumentation coverage and physical-device QA across supported Android devices.
+A .nova3d.json file contains project name, scene transforms, primitive data, lighting settings and animation keyframes. Imported GLB/glTF files are selected from Android storage and referenced by a device content URI; the source model file itself is not embedded in the project JSON. When moving a project to another device, copy the original model separately and import it again.
 
 ## Build and verification
 
 - Android Gradle Plugin 8.9.1, Kotlin 2.2.0, JDK 17, Gradle 8.11.1.
-- `gradle assembleDebug` runs through `.github/workflows/android.yml` on pushes, pull requests and manual dispatch.
-- A successful CI build verifies compilation and APK packaging only. It does not prove runtime behavior, rendering quality or physical-device compatibility.
+- gradle testDebugUnitTest runs unit tests before gradle assembleDebug in .github/workflows/android.yml.
+- Successful CI verifies the automated tests, compilation and APK packaging. It does not replace physical-device QA, runtime testing of user-supplied GLB files or visual quality review.
