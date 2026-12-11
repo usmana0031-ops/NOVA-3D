@@ -319,6 +319,9 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var selectedObjectIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var gizmoLastX by remember { mutableFloatStateOf(0f) }
     var gizmoLastY by remember { mutableFloatStateOf(0f) }
+    // Preserve sub-step drag movement so snapped transforms respond to slow gestures.
+    var gizmoRotateRemainder by remember { mutableFloatStateOf(0f) }
+    var gizmoScaleRemainder by remember { mutableFloatStateOf(0f) }
     var transformSnapEnabled by remember { mutableStateOf(true) }
     val transformSnapStep = 0.1f
     fun snapped(value: Float): Float = if (transformSnapEnabled) kotlin.math.round(value / transformSnapStep) * transformSnapStep else value
@@ -415,6 +418,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         if (node?.name?.startsWith("nova_gizmo_") == true) {
                             gizmoLastX = 0f
                             gizmoLastY = 0f
+                            gizmoRotateRemainder = 0f
+                            gizmoScaleRemainder = 0f
                         }
                     },
                     onMove = { detector, _, node ->
@@ -446,9 +451,10 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                                         else -> obj.copy(z = snapped((obj.z + amount).coerceIn(-3f, 3f)))
                                     }
                                     "Rotate" -> {
-                                        val degrees = amount * 180f
+                                        val degrees = amount * 180f + gizmoRotateRemainder
                                         val step = if (transformSnapEnabled) 5f else 1f
                                         val turn = kotlin.math.round(degrees / step) * step
+                                        gizmoRotateRemainder = degrees - turn
                                         when (axis) {
                                             "x" -> obj.copy(rotationX = (obj.rotationX + turn).coerceIn(-180f, 180f))
                                             "y" -> obj.copy(rotation = (obj.rotation + turn).coerceIn(-180f, 180f))
@@ -456,8 +462,10 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                                         }
                                     }
                                     "Scale" -> {
+                                        val accumulated = amount + gizmoScaleRemainder
                                         val step = if (transformSnapEnabled) 0.1f else 0.01f
-                                        val delta = kotlin.math.round(amount / step) * step
+                                        val delta = kotlin.math.round(accumulated / step) * step
+                                        gizmoScaleRemainder = accumulated - delta
                                         when (axis) {
                                             "x" -> obj.copy(scaleX = (obj.scaleX + delta).coerceIn(0.2f, 3f))
                                             "y" -> obj.copy(scaleY = (obj.scaleY + delta).coerceIn(0.2f, 3f))
@@ -473,6 +481,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         if (node?.name?.startsWith("nova_gizmo_") == true) {
                             gizmoLastX = 0f
                             gizmoLastY = 0f
+                            gizmoRotateRemainder = 0f
+                            gizmoScaleRemainder = 0f
                         }
                     }
                 )
