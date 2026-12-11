@@ -292,7 +292,7 @@ internal fun extractNovaImportedSkeleton(glbBytes: ByteArray): NovaImportedSkele
         val qz = rotation.optDouble(2, 0.0)
         val qw = rotation.optDouble(3, 1.0)
         require(kotlin.math.abs(qx) < 0.001 && kotlin.math.abs(qy) < 0.001) {
-            "Joint '\${node.optString("name", "Node $nodeIndex")}' has X/Y rotation. The current NOVA imported-skeleton editor supports Z-axis joint rotation only."
+            "An imported joint has X/Y rotation. The current NOVA imported-skeleton editor supports Z-axis joint rotation only."
         }
         val yaw = Math.toDegrees(2.0 * kotlin.math.atan2(qz, qw)).toFloat()
         val id = "glb_node_$nodeIndex"
@@ -336,7 +336,7 @@ internal fun applyNovaImportedSkeletonFrame(
         val nodeIndex = jointNodeByBoneId[bone.id] ?: return@forEach
         require(nodeIndex in 0 until nodes.length()) { "Imported joint node index is no longer valid." }
         val node = nodes.getJSONObject(nodeIndex)
-        require(!node.has("matrix")) { "Imported joint '\${bone.name}' now uses a matrix transform." }
+        require(!node.has("matrix")) { "An imported joint now uses a matrix transform." }
         node.put("translation", JSONArray().put(bone.x).put(bone.y).put(bone.z))
         val half = Math.toRadians(bone.rotation.toDouble()) / 2.0
         node.put("rotation", JSONArray().put(0.0).put(0.0).put(sin(half)).put(cos(half)))
