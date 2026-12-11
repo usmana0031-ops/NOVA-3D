@@ -602,7 +602,7 @@ private fun Nova3DApp() {
             val savedFile = withContext(Dispatchers.IO) {
                 val projectDir = java.io.File(context.filesDir, "projects/" + activeProjectId)
                 check(projectDir.exists() || projectDir.mkdirs()) { "Could not create the project asset folder." }
-                java.io.File(projectDir, label + "-" + System.currentTimeMillis() + ".glb").apply { writeBytes(bytes) }
+                java.io.File(projectDir, label + ".glb").apply { writeBytes(bytes) }
             }
             rigPreviewUri = Uri.fromFile(savedFile).toString()
             projectPrefs.edit().putString("custom_mesh_uri", rigPreviewUri).apply()
@@ -857,7 +857,7 @@ private fun Nova3DApp() {
                                 openProject(nextProject)
                             }
                         })
-                    "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; projectPrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
+                    "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; projectPrefs.edit().remove("model_uri").remove("custom_mesh_uri").putString("imported_node_edits", "[]").apply() })
                     "Mesh Lab" -> MeshWorkbenchScreen(onPreviewInFilament = { bytes -> savePreviewAsset(bytes, "mesh-workbench") })
                     "Advanced" -> AdvancedToolsScreen(
                         loadSceneObjects(projectPrefs.getString("objects_json", null)),
