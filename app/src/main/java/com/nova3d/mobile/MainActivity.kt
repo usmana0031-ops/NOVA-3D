@@ -592,8 +592,20 @@ private fun Nova3DApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val projectPrefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     var modelUri by remember { mutableStateOf<String?>(projectPrefs.getString("model_uri", null)) }
-    var rigPreviewUri by remember { mutableStateOf<String?>(null) }
+    var rigPreviewUri by remember { mutableStateOf<String?>(projectPrefs.getString("custom_mesh_uri", null)) }
     val previewScope = rememberCoroutineScope()
+    fun savePreviewAsset(bytes: ByteArray, label: String) {
+        previewScope.launch {
+            val savedFile = withContext(Dispatchers.IO) {
+                val projectDir = java.io.File(context.filesDir, "projects/\${activeProjectId}")
+                check(projectDir.exists() || projectDir.mkdirs()) { "Could not create the project asset folder." }
+                java.io.File(projectDir, "\${label}-\${System.currentTimeMillis()}.glb").apply { writeBytes(bytes) }
+            }
+            rigPreviewUri = Uri.fromFile(savedFile).toString()
+            projectPrefs.edit().putString("custom_mesh_uri", rigPreviewUri).apply()
+            selected = "Studio"
+        }
+    }
     var projects by remember { mutableStateOf(loadProjects(projectPrefs.getString("projects_json", null))) }
     var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
     var activeProjectName by remember { mutableStateOf(projectPrefs.getString("active_project_name", "Untitled Scene") ?: "Untitled Scene") }
@@ -612,6 +624,7 @@ private fun Nova3DApp() {
             .putFloat("light_power", 12000f)
             .putBoolean("light_enabled", false)
             .remove("model_uri")
+            .remove("custom_mesh_uri")
             .putString("objects_json", "[]")
             .putString("animation_json", "[]")
             .putString("animation_easing", "Linear")
@@ -640,12 +653,14 @@ private fun Nova3DApp() {
                 .putFloat("light_power", snapshot.optDouble("light_power", 12000.0).toFloat().coerceIn(1000f, 50000f))
                 .putBoolean("light_enabled", snapshot.optBoolean("light_enabled", false))
                 .putString("model_uri", uri)
+                .putString("custom_mesh_uri", snapshot.optString("custom_mesh_uri").takeIf { it.isNotBlank() })
                 .putString("objects_json", snapshot.optString("objects_json", "[]"))
                 .putString("animation_json", snapshot.optString("animation_json", "[]"))
                 .putString("animation_easing", snapshot.optString("animation_easing", "Linear"))
                 .putString("imported_node_edits", snapshot.optString("imported_node_edits", "[]"))
                 .apply()
             modelUri = uri
+            rigPreviewUri = snapshot.optString("custom_mesh_uri").takeIf { it.isNotBlank() }
         }
         activeProjectId = project.id
         activeProjectName = project.name
@@ -724,7 +739,7 @@ private fun Nova3DApp() {
             }
             modelUri = selectedUri.toString()
             rigPreviewUri = null
-            projectPrefs.edit().putString("model_uri", selectedUri.toString()).putString("imported_node_edits", "[]").apply()
+            projectPrefs.edit().putString("model_uri", selectedUri.toString()).remove("custom_mesh_uri").putString("imported_node_edits", "[]").apply()
             selected = "Studio"
             if (permissionResult.isFailure) {
                 importWarning = "This file provider did not grant permanent access. The model may need to be imported again after restarting NOVA 3D."
@@ -793,16 +808,8 @@ private fun Nova3DApp() {
 
                 when (selected) {
                     "Studio" -> key(activeProjectId) {
-                        StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null },
-                            onPreviewInFilament = { bytes ->
-                                previewScope.launch {
-                                    val previewFile = withContext(Dispatchers.IO) {
-                                        java.io.File(context.cacheDir, "nova_mesh_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
-                                    }
-                                    rigPreviewUri = Uri.fromFile(previewFile).toString()
-                                    selected = "Studio"
-                                }
-                            },
+                        StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null; projectPrefs.edit().remove("custom_mesh_uri").apply() },
+                            onPreviewInFilament = { bytes -> savePreviewAsset(bytes, "mesh-lab") },
                             projectName = activeProjectName,
                             onSaveProject = { snapshot ->
                                 persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
@@ -851,15 +858,7 @@ private fun Nova3DApp() {
                             }
                         })
                     "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; projectPrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
-                    "Mesh Lab" -> MeshWorkbenchScreen(onPreviewInFilament = { bytes ->
-                        previewScope.launch {
-                            val previewFile = withContext(Dispatchers.IO) {
-                                java.io.File(context.cacheDir, "nova_workbench_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
-                            }
-                            rigPreviewUri = Uri.fromFile(previewFile).toString()
-                            selected = "Studio"
-                        }
-                    })
+                    "Mesh Lab" -> MeshWorkbenchScreen(onPreviewInFilament = { bytes -> savePreviewAsset(bytes, "mesh-workbench") })
                     "Advanced" -> AdvancedToolsScreen(
                         loadSceneObjects(projectPrefs.getString("objects_json", null)),
                         onPreviewInFilament = { bytes ->
@@ -1020,7 +1019,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
 
     var importedNodeEditsJson by remember { mutableStateOf(prefs.getString("imported_node_edits", "[]") ?: "[]") }
     // Debounced auto-save: persist the current scene and project snapshot after edits settle.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, cameraEyeX, cameraEyeY, cameraEyeZ, savedCameraEyeX, savedCameraEyeY, savedCameraEyeZ, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing, cameraKeyframes, importedNodeEditsJson) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, cameraEyeX, cameraEyeY, cameraEyeZ, savedCameraEyeX, savedCameraEyeY, savedCameraEyeZ, modelUri, rigPreviewUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing, cameraKeyframes, importedNodeEditsJson) {
         autoSaveStatus = "Unsaved changes…"
         delay(800)
         val objectsJson = saveSceneObjects(objects)
@@ -1033,6 +1032,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             .putBoolean("light_enabled", lightEnabled)
             .putFloat("light_power", lightPower)
             .putString("model_uri", modelUri)
+            .putString("custom_mesh_uri", rigPreviewUri)
             .putString("objects_json", objectsJson)
             .putString("animation_json", saveAnimationKeyframes(animationFrames))
             .putString("animation_easing", animationEasing)
@@ -1048,6 +1048,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             put("light_enabled", lightEnabled)
             put("light_power", lightPower)
             put("model_uri", modelUri ?: "")
+            put("custom_mesh_uri", rigPreviewUri ?: "")
             put("objects_json", objectsJson)
             put("animation_json", saveAnimationKeyframes(animationFrames))
             put("animation_easing", animationEasing)
