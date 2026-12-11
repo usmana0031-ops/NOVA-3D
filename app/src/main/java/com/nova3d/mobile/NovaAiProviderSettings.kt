@@ -35,6 +35,16 @@ import javax.crypto.spec.GCMParameterSpec
 
 internal data class NovaAiProviderConfig(val endpoint: String, val model: String, val encryptedKey: String)
 
+internal fun novaChatCompletionsUrl(endpoint: String): String {
+    val normalized = endpoint.trim().removeSuffix("/")
+    require(normalized.startsWith("https://", ignoreCase = true)) { "Only HTTPS provider endpoints are supported." }
+    return when {
+        normalized.endsWith("/chat/completions") -> normalized
+        normalized.endsWith("/v1") -> "$normalized/chat/completions"
+        else -> "$normalized/v1/chat/completions"
+    }
+}
+
 /** API credentials are encrypted with an Android Keystore AES-GCM key; only the ciphertext is stored in preferences. */
 internal object NovaAiProviderVault {
     private const val PREFS = "nova_ai_provider"
@@ -107,9 +117,7 @@ internal suspend fun generateNovaAiText(context: Context, prompt: String): Strin
     require(prompt.isNotBlank()) { "Enter a prompt first." }
     val config = NovaAiProviderVault.load(context) ?: error("Save provider settings first.")
     val apiKey = NovaAiProviderVault.readApiKey(context)
-    val endpoint = config.endpoint.trim().removeSuffix("/")
-    require(endpoint.startsWith("https://", ignoreCase = true)) { "Only HTTPS provider endpoints are supported." }
-    val requestUrl = if (endpoint.endsWith("/chat/completions")) endpoint else "$endpoint/v1/chat/completions"
+    val requestUrl = novaChatCompletionsUrl(config.endpoint)
     val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 15000
