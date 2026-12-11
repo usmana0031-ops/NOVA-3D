@@ -1521,7 +1521,10 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     .apply()
                 val snapshot = JSONObject().apply {
                     put("x",x); put("y",y); put("z",z); put("rx",rx); put("ry",ry); put("rz",rz)
-                    put("scale",uniformScale); put("light_enabled",lightEnabled); put("light_power",lightPower)
+                    put("scale",uniformScale)
+                    put("camera_eye_x", cameraEyeX); put("camera_eye_y", cameraEyeY); put("camera_eye_z", cameraEyeZ)
+                    put("saved_camera_eye_x", savedCameraEyeX); put("saved_camera_eye_y", savedCameraEyeY); put("saved_camera_eye_z", savedCameraEyeZ)
+                    put("light_enabled",lightEnabled); put("light_power",lightPower)
                     put("model_uri",modelUri ?: ""); put("objects_json",saveSceneObjects(objects))
                     put("animation_json", saveAnimationKeyframes(animationFrames))
                     put("animation_easing", animationEasing)
