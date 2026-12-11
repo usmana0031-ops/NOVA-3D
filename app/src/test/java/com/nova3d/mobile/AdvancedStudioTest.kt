@@ -72,4 +72,55 @@ class AdvancedStudioTest {
         assertTrue(runCatching { solveNovaTwoBoneIk(0.2f, 0.3f, 0f, 0.5f) }.isFailure)
     }
 
+    private fun fixtureGlb(nodeName: String): ByteArray {
+        val json = """{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"$nodeName","mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":1,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":12}],"buffers":[{"byteLength":12}]}"""
+        val raw = json.toByteArray(Charsets.UTF_8)
+        val jsonSize = (raw.size + 3) / 4 * 4
+        val jsonChunk = ByteArray(jsonSize) { 0x20.toByte() }
+        System.arraycopy(raw, 0, jsonChunk, 0, raw.size)
+        val binary = ByteArray(12)
+        val total = 12 + 8 + jsonChunk.size + 8 + binary.size
+        return java.nio.ByteBuffer.allocate(total).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(0x46546C67).putInt(2).putInt(total)
+            putInt(jsonChunk.size).putInt(0x4E4F534A).put(jsonChunk)
+            putInt(binary.size).putInt(0x004E4942).put(binary)
+        }.array()
+    }
+
+    private fun mergedJson(glb: ByteArray): org.json.JSONObject {
+        val buffer = java.nio.ByteBuffer.wrap(glb).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        buffer.position(12)
+        val jsonLength = buffer.int
+        val jsonType = buffer.int
+        assertEquals(0x4E4F534A, jsonType)
+        val json = ByteArray(jsonLength)
+        buffer.get(json)
+        return org.json.JSONObject(String(json, Charsets.UTF_8).trimEnd(' ', '\\u0000'))
+    }
+
+    @Test fun glbMergePreservesImportedHierarchyAndAppendsNovaRoot() {
+        val merged = mergeGlbScenes(fixtureGlb("imported-root"), fixtureGlb("nova-root"))
+        val json = mergedJson(merged)
+        assertEquals(2, json.getJSONArray("nodes").length())
+        assertEquals("imported-root", json.getJSONArray("nodes").getJSONObject(0).getString("name"))
+        assertEquals("nova-root", json.getJSONArray("nodes").getJSONObject(1).getString("name"))
+        assertEquals(2, json.getJSONArray("scenes").getJSONObject(0).getJSONArray("nodes").length())
+        assertEquals(1, json.getJSONArray("scenes").getJSONObject(0).getJSONArray("nodes").getInt(1))
+    }
+
+    @Test fun glbMergeOffsetsAddonGeometryReferencesAndBinary() {
+        val merged = mergeGlbScenes(fixtureGlb("base"), fixtureGlb("addon"))
+        val json = mergedJson(merged)
+        assertEquals(24, json.getJSONArray("buffers").getJSONObject(0).getInt("byteLength"))
+        assertEquals(12, json.getJSONArray("bufferViews").getJSONObject(1).getInt("byteOffset"))
+        assertEquals(1, json.getJSONArray("accessors").getJSONObject(1).getInt("bufferView"))
+        assertEquals(1, json.getJSONArray("meshes").getJSONObject(1).getJSONArray("primitives")
+            .getJSONObject(0).getJSONObject("attributes").getInt("POSITION"))
+        assertEquals(1, json.getJSONArray("nodes").getJSONObject(1).getInt("mesh"))
+    }
+
+    @Test fun glbMergeRejectsInvalidHeader() {
+        assertTrue(runCatching { mergeGlbScenes(byteArrayOf(1,2,3), fixtureGlb("addon")) }.isFailure)
+    }
+
 }
