@@ -126,20 +126,29 @@ internal fun attachNovaRigToGlb(glbBytes: ByteArray, rig: NovaRigDocument): Byte
     rootBoneIndices.forEach { sceneRoots.put(it) }
 
     val inverseBind = ByteBuffer.allocate(rig.bones.size * 64).order(ByteOrder.LITTLE_ENDIAN)
-    val worldPositions = mutableMapOf<String, Triple<Float,Float,Float>>()
-    fun worldPosition(bone: NovaBone): Triple<Float,Float,Float> {
-        worldPositions[bone.id]?.let { return it }
-        val parent = bone.parentId?.let { id -> rig.bones.first { it.id == id } }
-        val parentPosition = parent?.let { worldPosition(it) } ?: Triple(0f,0f,0f)
-        return Triple(parentPosition.first + bone.x, parentPosition.second + bone.y, parentPosition.third + bone.z)
-            .also { worldPositions[bone.id] = it }
+    data class BoneWorld(val x:Float,val y:Float,val z:Float,val angle:Double)
+    val worldTransforms = mutableMapOf<String,BoneWorld>()
+    fun worldTransform(bone:NovaBone):BoneWorld {
+        worldTransforms[bone.id]?.let{return it}
+        val parent=bone.parentId?.let{id->rig.bones.first{it.id==id}}
+        val parentWorld=parent?.let{worldTransform(it)} ?: BoneWorld(0f,0f,0f,0.0)
+        val pc=cos(parentWorld.angle).toFloat();val ps=sin(parentWorld.angle).toFloat()
+        return BoneWorld(
+            parentWorld.x+pc*bone.x-ps*bone.y,
+            parentWorld.y+ps*bone.x+pc*bone.y,
+            parentWorld.z+bone.z,
+            parentWorld.angle+Math.toRadians(bone.rotation.toDouble())
+        ).also{worldTransforms[bone.id]=it}
     }
     rig.bones.forEach { bone ->
-        val p = worldPosition(bone)
-        val matrix = FloatArray(16)
-        matrix[0]=1f; matrix[5]=1f; matrix[10]=1f; matrix[15]=1f
-        matrix[12]=-p.first; matrix[13]=-p.second; matrix[14]=-p.third
-        matrix.forEach { inverseBind.putFloat(it) }
+        val p=worldTransform(bone)
+        val c=cos(p.angle).toFloat();val s=sin(p.angle).toFloat()
+        val matrix=FloatArray(16)
+        matrix[0]=c;matrix[1]=-s;matrix[4]=s;matrix[5]=c;matrix[10]=1f;matrix[15]=1f
+        matrix[12]=-c*p.x-s*p.y
+        matrix[13]=s*p.x-c*p.y
+        matrix[14]=-p.z
+        matrix.forEach{inverseBind.putFloat(it)}
     }
     val inverseView = addView(inverseBind.array())
     val inverseAccessor = addAccessor(inverseView, 5126, rig.bones.size, "MAT4")
