@@ -15,7 +15,7 @@ class NovaImportedSkeletonTest {
         val child = imported.rig.bones.first { it.id == "glb_node_1" }
         assertEquals(null, root.parentId)
         assertEquals(root.id, child.parentId)
-        assertEquals(1, imported.jointNodeByBoneId[child.id])
+        assertEquals(1, imported.jointNodeByBoneId.getValue(child.id))
     }
 
     @Test fun editedImportedJointPoseIsWrittenBackToOriginalGlbNode() {
