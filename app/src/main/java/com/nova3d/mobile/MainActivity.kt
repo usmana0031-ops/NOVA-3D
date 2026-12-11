@@ -43,7 +43,7 @@ private data class NovaProject(val id: String, val name: String, val snapshot: S
 private data class ScenePrimitive(
     val id: String, val name: String, val type: String,
     val x: Float = 0f, val y: Float = 0f, val z: Float = 0f,
-    val rotation: Float = 0f, val scale: Float = 1f
+    val rotation: Float = 0f, val scale: Float = 1f, val groupId: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -184,6 +184,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var projectSaved by remember { mutableStateOf(false) }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
     var selectedObjectId by remember { mutableStateOf<String?>(null) }
+    var showRename by remember { mutableStateOf(false) }
+    var renameValue by remember { mutableStateOf("") }
     val selectedObject = objects.firstOrNull { it.id == selectedObjectId }
     fun updateSelected(change: (ScenePrimitive) -> ScenePrimitive) {
         val index = objects.indexOfFirst { it.id == selectedObjectId }
@@ -326,6 +328,42 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             Icon(Icons.Default.Circle, null); Spacer(Modifier.width(4.dp)); Text("Add Sphere", fontSize = 11.sp)
         }
     }
+
+    if (selectedObject != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { renameValue = selectedObject.name; showRename = true }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.Edit, null, modifier = Modifier.size(15.dp)); Text("Rename", fontSize = 10.sp)
+            }
+            OutlinedButton(onClick = {
+                val copy = selectedObject.copy(id = java.util.UUID.randomUUID().toString(), name = selectedObject.name + " Copy", x = selectedObject.x + 0.45f, groupId = null)
+                objects = objects + copy
+                selectedObjectId = copy.id
+            }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.ContentCopy, null, modifier = Modifier.size(15.dp)); Text("Duplicate", fontSize = 10.sp)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = {
+                val group = selectedObject.groupId ?: java.util.UUID.randomUUID().toString()
+                objects = objects.map { it.copy(groupId = group) }
+            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel)) {
+                Icon(Icons.Default.Folder, null, modifier = Modifier.size(15.dp)); Text("Group all", fontSize = 10.sp)
+            }
+            OutlinedButton(onClick = { objects = objects.map { it.copy(groupId = null) } }, modifier = Modifier.weight(1f)) {
+                Text("Ungroup all", fontSize = 10.sp)
+            }
+        }
+    }
+    if (showRename && selectedObject != null) {
+        AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("Rename object") },
+            text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it.take(40) }, singleLine = true, label = { Text("Object name") }) },
+            confirmButton = { TextButton(onClick = { val name = renameValue.trim(); if (name.isNotEmpty()) updateSelected { it.copy(name = name) }; showRename = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { showRename = false }) { Text("Cancel") } },
+            containerColor = Panel
+        )
+    }
     Spacer(Modifier.height(6.dp))
     Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(8.dp)) {
@@ -341,7 +379,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 Surface(onClick = { selectedObjectId = obj.id }, color = if (selectedObjectId == obj.id) Violet.copy(alpha=.22f) else Color.Transparent, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (obj.type == "sphere") Icons.Default.Circle else Icons.Default.ViewInAr, tint = if (selectedObjectId == obj.id) Cyan else Muted, modifier = Modifier.size(18.dp), contentDescription = null)
-                        Spacer(Modifier.width(8.dp)); Text(obj.name, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f)); Text(obj.type.uppercase(), color = Muted, fontSize = 9.sp)
+                        Spacer(Modifier.width(8.dp)); Text(obj.name, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f)); if (obj.groupId != null) Text("GROUP", color = Cyan, fontSize = 8.sp); Text(obj.type.uppercase(), color = Muted, fontSize = 9.sp)
                     }
                 }
             }
@@ -374,7 +412,7 @@ private fun loadSceneObjects(raw: String?): List<ScenePrimitive> = runCatching {
             val o = array.getJSONObject(i)
             ScenePrimitive(o.getString("id"), o.getString("name"), o.getString("type"),
                 o.optDouble("x",0.0).toFloat(), o.optDouble("y",0.0).toFloat(), o.optDouble("z",0.0).toFloat(),
-                o.optDouble("rotation",0.0).toFloat(), o.optDouble("scale",1.0).toFloat())
+                o.optDouble("rotation",0.0).toFloat(), o.optDouble("scale",1.0).toFloat(), o.optString("groupId").takeIf { it.isNotBlank() })
         }
     }
 }.getOrDefault(emptyList())
@@ -382,7 +420,7 @@ private fun loadSceneObjects(raw: String?): List<ScenePrimitive> = runCatching {
 private fun saveSceneObjects(objects: List<ScenePrimitive>): String = JSONArray().apply {
     objects.forEach { obj -> put(JSONObject().apply {
         put("id",obj.id); put("name",obj.name); put("type",obj.type)
-        put("x",obj.x); put("y",obj.y); put("z",obj.z); put("rotation",obj.rotation); put("scale",obj.scale)
+        put("x",obj.x); put("y",obj.y); put("z",obj.z); put("rotation",obj.rotation); put("scale",obj.scale); put("groupId",obj.groupId ?: "")
     }) }
 }.toString()
 
