@@ -41,15 +41,16 @@ NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose a
 - Imported binary GLB skin binding writes glTF JOINTS_0, WEIGHTS_0, skin joint nodes and inverse-bind matrices.
 - Bone rotation keyframe timeline with frame scrubbing, pose application, linear interpolation and 30 FPS glTF animation export.
 - Rig binding currently requires one root bone, one embedded GLB binary buffer, FLOAT POSITION accessors and mesh primitives sharing one vertex count. Imported meshes with different vertex counts, sparse attributes or external .gltf buffers are rejected with an explanatory error.
-- The exported GLB contains skin and rotation animation data. Live skin deformation and skeletal playback are not yet previewed in the Filament viewport.
+- The exported GLB contains skin and rotation animation data. The rig editor includes a 2D hierarchical bone-pose preview with parent-child rotation accumulation and 30 FPS Play/Pause/Stop timeline playback. This is a bone preview, not deformation of the imported GLB surface inside the Filament viewport.
 
 ## Offline rendering
 
 - CPU still renderer with depth-tested triangle rasterization, directional lighting, exposure and ambient-light controls.
 - Renders NOVA-created primitives and imported GLB triangle meshes.
-- Imported GLB rendering reads FLOAT/VEC3 POSITION accessors, optional UBYTE/USHORT/UINT indices, and parent-child node transforms.
-- Render output is exported as PNG.
-- Imported render currently supports TRIANGLES primitives and base-colour factors. Texture sampling, skin deformation, morph targets, non-triangle primitive modes and physically based environment lighting are not yet included.
+- Imported GLB rendering reads FLOAT/VEC3 POSITION accessors, optional UBYTE/USHORT/UINT indices, parent-child node transforms, and glTF linear-blend skinning from JOINTS_0/WEIGHTS_0 with inverse-bind matrices.
+- Skin attributes support VEC4 UBYTE/USHORT/FLOAT data in the embedded GLB buffer; malformed counts, references, sparse skin attributes and unsupported formats are rejected.
+- Render output is exported as PNG. Skinned pose deformation is evaluated from the joint node transforms present in the imported GLB; this offline still renderer does not yet play the NOVA rig editor timeline against the imported mesh.
+- Imported render currently supports TRIANGLES primitives and base-colour factors. Texture sampling, morph targets, non-triangle primitive modes and physically based environment lighting are not yet included.
 
 ## Mesh Lab
 
