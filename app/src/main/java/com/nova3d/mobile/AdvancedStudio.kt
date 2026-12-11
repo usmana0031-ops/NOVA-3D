@@ -356,6 +356,7 @@ fun AdvancedRiggingScreen() {
     var pending by remember { mutableStateOf("") }
     var importedRigGlb by remember { mutableStateOf<ByteArray?>(null) }
     var pendingRigGlb by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingPoseGlb by remember { mutableStateOf<ByteArray?>(null) }
     var rigFrame by remember { mutableIntStateOf(0) }
     var rigKeyframes by remember { mutableStateOf(emptyList<NovaRigKeyframe>()) }
     var playing by remember { mutableStateOf(false) }
@@ -363,7 +364,6 @@ fun AdvancedRiggingScreen() {
         while(playing && rigFrame < 120) {
             kotlinx.coroutines.delay(33)
             rigFrame=(rigFrame+1).coerceAtMost(120)
-            rig=rig.copy(bones=rig.bones.map{b->evaluateNovaRigRotation(b.id,rigKeyframes,rigFrame)?.let{b.copy(rotation=it)} ?: b})
         }
         if(rigFrame>=120) playing=false
     }
@@ -391,6 +391,11 @@ fun AdvancedRiggingScreen() {
         if(uri!=null) runCatching {
             context.contentResolver.openOutputStream(uri)?.use{it.write(pendingRigGlb ?: error("No skinned GLB generated."))} ?: error("Cannot open skinned GLB destination.")
         }.onSuccess{status="Rig-bound GLB exported."}.onFailure{status="Skinned GLB export failed: ${it.message}"}
+    }
+    val savePoseGlb=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")){uri:Uri? ->
+        if(uri!=null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use{it.write(pendingPoseGlb ?: error("No posed GLB generated."))} ?: error("Cannot open posed GLB destination.")
+        }.onSuccess{status="Current rig timeline pose exported as GLB."}.onFailure{status="Pose export failed: ${it.message}"}
     }
     val bone=rig.bones.firstOrNull{it.id==selected}
     val maxVertexIndex=(rig.weights.keys.maxOrNull() ?: 23).coerceAtLeast(0)
@@ -426,6 +431,16 @@ fun AdvancedRiggingScreen() {
                 modifier=Modifier.fillMaxWidth()
             ) { Text("Bind rig + animation to imported GLB") }
             OutlinedButton(onClick={pendingRigGlb?.let{saveRigGlb.launch("nova_rigged_model.glb")} ?: run{status="Bind a rig before exporting."}},enabled=pendingRigGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Export rigged GLB") }
+            OutlinedButton(
+                onClick={runCatching {
+                    val bound=attachNovaRigToGlb(importedRigGlb ?: error("Import a GLB first."),rig,emptyList())
+                    applyNovaRigAnimationFrameToGlb(bound,rig,rigKeyframes,rigFrame)
+                }.onSuccess { pendingPoseGlb=it; status="Timeline pose at frame $rigFrame baked into a separate GLB. Original rig and imported model are unchanged." }
+                    .onFailure { status="Pose export failed: ${it.message}" }},
+                enabled=importedRigGlb!=null,
+                modifier=Modifier.fillMaxWidth()
+            ) { Text("Bake current timeline frame to GLB") }
+            OutlinedButton(onClick={pendingPoseGlb?.let{savePoseGlb.launch("nova_rig_pose_frame_$rigFrame.glb")} ?: run{status="Bake a timeline frame before exporting."}},enabled=pendingPoseGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Export posed GLB frame") }
             Text("Supported: embedded GLB, FLOAT POSITION accessors and mesh primitives sharing one vertex count.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
         } }
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
