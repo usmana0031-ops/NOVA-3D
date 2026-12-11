@@ -1027,7 +1027,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     }
     LaunchedEffect(sceneRequestId) {
         if (sceneRequestId > 0) {
-            val generated = generateDirectorScene(scenePrompt)
+            val generated = generateNovaDirectorScene(scenePrompt)
             objects = objects + generated
             selectedObjectId = generated.lastOrNull()?.id
             selectedObjectIds = generated.map { it.id }.toSet()
