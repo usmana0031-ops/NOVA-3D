@@ -3,6 +3,7 @@ package com.nova3d.mobile
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import com.google.android.filament.LightManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -95,6 +96,8 @@ private fun Nova3DApp() {
             .putFloat("x", 0f).putFloat("y", 0f).putFloat("z", 0f)
             .putFloat("rx", 0f).putFloat("ry", 0f).putFloat("rz", 0f)
             .putFloat("scale", 1f)
+            .putFloat("light_power", 12000f)
+            .putBoolean("light_enabled", false)
             .remove("model_uri")
             .putString("objects_json", "[]")
             .apply()
@@ -111,6 +114,8 @@ private fun Nova3DApp() {
                 .putFloat("ry", snapshot.optDouble("ry", 0.0).toFloat())
                 .putFloat("rz", snapshot.optDouble("rz", 0.0).toFloat())
                 .putFloat("scale", snapshot.optDouble("scale", 1.0).toFloat())
+                .putFloat("light_power", snapshot.optDouble("light_power", 12000.0).toFloat().coerceIn(1000f, 50000f))
+                .putBoolean("light_enabled", snapshot.optBoolean("light_enabled", false))
                 .putString("model_uri", uri)
                 .putString("objects_json", snapshot.optString("objects_json", "[]"))
                 .apply()
@@ -304,6 +309,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var ry by remember { mutableFloatStateOf(prefs.getFloat("ry", 0f)) }
     var rz by remember { mutableFloatStateOf(prefs.getFloat("rz", 0f)) }
     var uniformScale by remember { mutableFloatStateOf(prefs.getFloat("scale", 1f)) }
+    var lightEnabled by remember { mutableStateOf(prefs.getBoolean("light_enabled", false)) }
+    var lightPower by remember { mutableFloatStateOf(prefs.getFloat("light_power", 12000f).coerceIn(1000f, 50000f)) }
     var projectSaved by remember { mutableStateOf(false) }
     var autoSaveStatus by remember { mutableStateOf("Auto-save ready") }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
@@ -314,7 +321,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var lastHistorySnapshot by remember { mutableStateOf(currentHistorySnapshot()) }
 
     // Capture completed edits after a short debounce so slider drags become one history step.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, objects) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, objects, lightEnabled, lightPower) {
         val current = currentHistorySnapshot()
         delay(450)
         if (!historyApplying && current != lastHistorySnapshot) {
@@ -355,7 +362,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     }
 
     // Debounced auto-save: persist the current scene and project snapshot after edits settle.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, modelUri, objects, projectName) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, modelUri, objects, projectName, lightEnabled, lightPower) {
         autoSaveStatus = "Unsaved changes…"
         delay(800)
         val objectsJson = saveSceneObjects(objects)
@@ -363,6 +370,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             .putFloat("x", x).putFloat("y", y).putFloat("z", z)
             .putFloat("rx", rx).putFloat("ry", ry).putFloat("rz", rz)
             .putFloat("scale", uniformScale)
+            .putBoolean("light_enabled", lightEnabled)
+            .putFloat("light_power", lightPower)
             .putString("model_uri", modelUri)
             .putString("objects_json", objectsJson)
             .apply()
@@ -370,6 +379,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             put("x", x); put("y", y); put("z", z)
             put("rx", rx); put("ry", ry); put("rz", rz)
             put("scale", uniformScale)
+            put("light_enabled", lightEnabled)
+            put("light_power", lightPower)
             put("model_uri", modelUri ?: "")
             put("objects_json", objectsJson)
         }.toString()
@@ -587,6 +598,14 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     }
                 )
             ) {
+                if (lightEnabled) {
+                    LightNode(
+                        type = LightManager.Type.POINT,
+                        intensity = lightPower,
+                        position = Position(2.2f, 2.4f, 2.0f),
+                        apply = { color(1f, 0.88f, 0.72f); falloff(9f) }
+                    )
+                }
                 instance?.let {
                     ModelNode(
                         modelInstance = it,
@@ -768,6 +787,13 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             if (selectedObject != null) {
                 Text("Editing ${selectedObjectIds.size} selected object(s) • ${selectedObject.name} is the reference", color = Color.White, fontSize = 11.sp)
                 Spacer(Modifier.height(8.dp))
+                Text("SCENE LIGHT", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (lightEnabled) "Warm point light ON" else "Default studio lighting", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = lightEnabled, onCheckedChange = { lightEnabled = it })
+                }
+                if (lightEnabled) AxisSlider("Power", lightPower, 1000f, 50000f) { lightPower = it }
+                Spacer(Modifier.height(7.dp))
                 Text("MATERIAL COLOR", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     NovaMaterialPalette.forEach { hex ->
@@ -865,6 +891,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 put("x", x); put("y", y); put("z", z)
                 put("rx", rx); put("ry", ry); put("rz", rz)
                 put("scale", uniformScale)
+                put("light_enabled", lightEnabled)
+                put("light_power", lightPower)
                 put("model_uri", modelUri ?: "")
                 put("objects_json", objectsJson)
             }.toString()
