@@ -1394,12 +1394,36 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(animationStatus, color = Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = {
+                    val targets = selectedObjectIds
+                    val before = animationFrames.size
+                    animationFrames = animationFrames.filterNot { it.frame == timelineFrame && (targets.isEmpty() || it.objectId in targets) }
+                    animationStatus = "Removed ${before - animationFrames.size} keyframe(s) at frame $timelineFrame."
+                }, enabled = animationFrames.any { it.frame == timelineFrame && (selectedObjectIds.isEmpty() || it.objectId in selectedObjectIds) }) {
+                    Text("Delete key", color = Color(0xFFFFC66D), fontSize = 9.sp)
+                }
+                TextButton(onClick = {
                     animationPlaying = false; animationFrames = emptyList(); timelineFrame = 0
                     animationStatus = "All keyframes cleared."
                 }, enabled = animationFrames.isNotEmpty()) { Text("Clear keys", color = Color(0xFFFF7B86), fontSize = 9.sp) }
             }
             if (animationFrames.isNotEmpty()) {
-                Text(animationFrames.groupBy { it.frame }.toSortedMap().entries.joinToString("   ") { (frame, keys) -> "$frame (${keys.size})" }, color = Cyan, fontSize = 9.sp)
+                Text("KEYFRAME MARKERS • TAP TO SCRUB", color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    animationFrames.groupBy { it.frame }.toSortedMap().forEach { (frame, keys) ->
+                        Surface(
+                            onClick = { animationPlaying = false; timelineFrame = frame; applyAnimationFrame(frame) },
+                            color = if (timelineFrame == frame) Violet.copy(alpha = 0.32f) else Color(0xFF20283A),
+                            shape = RoundedCornerShape(7.dp)
+                        ) {
+                            Text("$frame • ${keys.size}", color = if (timelineFrame == frame) Cyan else Color.White,
+                                fontSize = 9.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
+                        }
+                    }
+                }
+                animationFrames.groupBy { it.objectId }.forEach { (objectId, keys) ->
+                    val objectName = objects.firstOrNull { it.id == objectId }?.name ?: "Removed object"
+                    Text("$objectName • ${keys.size} key(s)", color = Muted, fontSize = 8.sp)
+                }
             }
             Text("Keyframes animate NOVA-created objects. Imported GLB internals are not animated by this timeline yet.", color = Muted, fontSize = 9.sp)
         }
