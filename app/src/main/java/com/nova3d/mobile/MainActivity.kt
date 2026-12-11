@@ -110,16 +110,20 @@ private fun Nova3DApp() {
             .apply()
         selected = "Studio"
     }
+    var importWarning by remember { mutableStateOf<String?>(null) }
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let {
-            runCatching {
+        uri?.let { selectedUri ->
+            val permissionResult = runCatching {
                 context.contentResolver.takePersistableUriPermission(
-                    it, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    selectedUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            modelUri = it.toString()
-            projectPrefs.edit().putString("model_uri", it.toString()).apply()
+            modelUri = selectedUri.toString()
+            projectPrefs.edit().putString("model_uri", selectedUri.toString()).apply()
             selected = "Studio"
+            if (permissionResult.isFailure) {
+                importWarning = "This file provider did not grant permanent access. The model may need to be imported again after restarting NOVA 3D."
+            }
         }
     }
 
@@ -207,6 +211,15 @@ private fun Nova3DApp() {
                     else -> SimpleScreen("AI Director", "Scene planning and AI provider integration are not connected yet. Free-first and offline-safe design is planned.")
                 }
             }
+        }
+        if (importWarning != null) {
+            AlertDialog(
+                onDismissRequest = { importWarning = null },
+                title = { Text("Import access warning") },
+                text = { Text(importWarning!!) },
+                confirmButton = { TextButton(onClick = { importWarning = null }) { Text("OK") } },
+                containerColor = Panel
+            )
         }
     }
 }
@@ -633,6 +646,7 @@ private fun saveProjects(items: List<NovaProject>): String = JSONArray().apply {
 @Composable
 private fun ProjectsScreen(projects: List<NovaProject>, activeProjectId: String, onCreate: (String) -> Unit, onOpen: (NovaProject) -> Unit, onDelete: (String) -> Unit) {
     var showCreate by remember { mutableStateOf(false) }
+    var projectPendingDelete by remember { mutableStateOf<NovaProject?>(null) }
     var name by remember { mutableStateOf("My Project") }
     Text("PROJECT LIBRARY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -659,13 +673,27 @@ private fun ProjectsScreen(projects: List<NovaProject>, activeProjectId: String,
                         Text(p.name,color=Color.White,fontWeight=FontWeight.Bold)
                         Text(if (p.id==activeProjectId) "CURRENT PROJECT" else "NOVA 3D PROJECT",color=if(p.id==activeProjectId) Cyan else Muted,fontSize=9.sp)
                     }
-                    IconButton(onClick={onDelete(p.id)}) { Icon(Icons.Default.DeleteOutline,null,tint=Color(0xFFFF7B86)) }
+                    IconButton(onClick={projectPendingDelete = p}) { Icon(Icons.Default.DeleteOutline,null,tint=Color(0xFFFF7B86)) }
                 }
                 Button(onClick={ { onOpen(p) } },modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=Violet)) {
                     Icon(Icons.Default.FolderOpen,null); Spacer(Modifier.width(6.dp)); Text("Open Project")
                 }
             }
         }
+    }
+    projectPendingDelete?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { projectPendingDelete = null },
+            title = { Text("Delete project?") },
+            text = { Text("Delete ${pending.name}? Its saved scene and project snapshot will be removed from this device.") },
+            confirmButton = {
+                TextButton(onClick = { onDelete(pending.id); projectPendingDelete = null }) {
+                    Text("Delete", color = Color(0xFFFF7B86))
+                }
+            },
+            dismissButton = { TextButton(onClick = { projectPendingDelete = null }) { Text("Cancel") } },
+            containerColor = Panel
+        )
     }
     if (showCreate) AlertDialog(onDismissRequest={showCreate=false},title={Text("Create project")},
         text={OutlinedTextField(value=name,onValueChange={name=it.take(32)},singleLine=true,label={Text("Project name")})},
