@@ -298,6 +298,16 @@ class AdvancedStudioTest {
         val outputAccessor=animation.getJSONArray("samplers").getJSONObject(0).getInt("output")
         assertEquals(2,json.getJSONArray("accessors").getJSONObject(inputAccessor).getInt("count"))
         assertEquals("VEC4",json.getJSONArray("accessors").getJSONObject(outputAccessor).getString("type"))
+        val views=json.getJSONArray("bufferViews")
+        val inputOffset=views.getJSONObject(json.getJSONArray("accessors").getJSONObject(inputAccessor).getInt("bufferView")).getInt("byteOffset")
+        val outputOffset=views.getJSONObject(json.getJSONArray("accessors").getJSONObject(outputAccessor).getInt("bufferView")).getInt("byteOffset")
+        val binary=java.nio.ByteBuffer.wrap(glbBinary(animated)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(0f,binary.getFloat(inputOffset),0.0001f)
+        assertEquals(1f,binary.getFloat(inputOffset+4),0.0001f)
+        assertEquals(0f,binary.getFloat(outputOffset+8),0.0001f)
+        assertEquals(1f,binary.getFloat(outputOffset+12),0.0001f)
+        assertEquals(kotlin.math.sqrt(0.5),binary.getFloat(outputOffset+16+8).toDouble(),0.0001)
+        assertEquals(kotlin.math.sqrt(0.5),binary.getFloat(outputOffset+16+12).toDouble(),0.0001)
     }
 
     @Test fun importedGlbRigRejectsDuplicateBoneKeyframeTimes() {
