@@ -940,6 +940,9 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
     var weatherFrame by remember { mutableIntStateOf(0) }
     val hasAnimatedWeather = objects.any { it.name.startsWith("Rain drop") || it.name.startsWith("Snow flake") }
+    val hasGeneratedAtmosphere = objects.any { it.groupId == "atmosphere" }
+    val atmosphereIsNight = objects.any { it.name == "Moon" }
+    val atmosphereIsSunset = objects.any { it.name == "Sunset" }
     LaunchedEffect(hasAnimatedWeather) {
         if (hasAnimatedWeather) {
             while (true) {
@@ -1351,6 +1354,25 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
                     }
                 )
             ) {
+                if (hasGeneratedAtmosphere) {
+                    LightNode(
+                        type = LightManager.Type.POINT,
+                        intensity = when {
+                            atmosphereIsNight -> 3200f
+                            atmosphereIsSunset -> 6800f
+                            else -> 10500f
+                        },
+                        position = Position(-1.8f, 3.6f, 1.4f),
+                        apply = {
+                            when {
+                                atmosphereIsNight -> color(0.48f, 0.62f, 1f)
+                                atmosphereIsSunset -> color(1f, 0.48f, 0.24f)
+                                else -> color(1f, 0.94f, 0.82f)
+                            }
+                            falloff(12f)
+                        }
+                    )
+                }
                 if (lightEnabled) {
                     LightNode(
                         type = LightManager.Type.POINT,
