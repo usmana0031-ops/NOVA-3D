@@ -353,3 +353,83 @@ internal fun applyNovaImportedSkeletonFrame(
         if (parsed.binary.isNotEmpty()) putInt(binaryChunk.size).putInt(0x004E4942).put(binaryChunk)
     }.array()
 }
+
+
+/** Appends editable NOVA keyframe tracks to the original imported GLB skeleton. */
+internal fun appendNovaImportedSkeletonAnimationToGlb(
+    glbBytes: ByteArray,
+    rig: NovaRigDocument,
+    jointNodeByBoneId: Map<String, Int>,
+    keyframes: List<NovaRigKeyframe>
+): ByteArray {
+    require(rig.validate().isEmpty()) { rig.validate().joinToString() }
+    require(keyframes.isNotEmpty()) { "Record at least one imported-joint keyframe before exporting animation." }
+    require(keyframes.all { it.boneId in jointNodeByBoneId && it.frame in 0..120 && it.rotation.isFinite() }) {
+        "Imported skeleton animation contains an invalid joint, frame or rotation."
+    }
+    require(keyframes.groupBy { it.boneId }.values.all { track -> track.map { it.frame }.distinct().size == track.size }) {
+        "An imported joint can have only one keyframe per frame."
+    }
+    val parsed = parseNovaRigGlb(glbBytes)
+    val nodes = parsed.json.optJSONArray("nodes") ?: error("GLB has no node hierarchy.")
+    require(jointNodeByBoneId.values.all { it in 0 until nodes.length() }) { "Imported skeleton node mapping is invalid." }
+    val buffers = parsed.json.optJSONArray("buffers") ?: error("GLB has no binary buffer.")
+    require(buffers.length() == 1 && !buffers.getJSONObject(0).has("uri")) {
+        "Imported skeleton animation export requires one embedded GLB binary buffer."
+    }
+    val views = parsed.json.optJSONArray("bufferViews") ?: JSONArray().also { parsed.json.put("bufferViews", it) }
+    val accessors = parsed.json.optJSONArray("accessors") ?: JSONArray().also { parsed.json.put("accessors", it) }
+    val output = ByteArrayOutputStream().apply { write(parsed.binary) }
+    fun addView(bytes: ByteArray): Int {
+        while (output.size() % 4 != 0) output.write(0)
+        val offset = output.size()
+        output.write(bytes)
+        val index = views.length()
+        views.put(JSONObject().put("buffer", 0).put("byteOffset", offset).put("byteLength", bytes.size))
+        return index
+    }
+    fun addAccessor(view: Int, count: Int, type: String, min: Float? = null, max: Float? = null): Int {
+        val accessor = JSONObject().put("bufferView", view).put("componentType", 5126).put("count", count).put("type", type)
+        if (min != null && max != null) accessor.put("min", JSONArray().put(min)).put("max", JSONArray().put(max))
+        val index = accessors.length()
+        accessors.put(accessor)
+        return index
+    }
+    val samplers = JSONArray()
+    val channels = JSONArray()
+    keyframes.groupBy { it.boneId }.forEach { (boneId, track) ->
+        val ordered = track.sortedBy { it.frame }
+        val times = ByteBuffer.allocate(ordered.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+        val rotations = ByteBuffer.allocate(ordered.size * 16).order(ByteOrder.LITTLE_ENDIAN)
+        ordered.forEach { key ->
+            times.putFloat(key.frame / 30f)
+            val half = Math.toRadians(key.rotation.toDouble()) / 2.0
+            rotations.putFloat(0f).putFloat(0f).putFloat(sin(half).toFloat()).putFloat(cos(half).toFloat())
+        }
+        val inputView = addView(times.array())
+        val outputView = addView(rotations.array())
+        val inputAccessor = addAccessor(inputView, ordered.size, "SCALAR", ordered.first().frame / 30f, ordered.last().frame / 30f)
+        val outputAccessor = addAccessor(outputView, ordered.size, "VEC4")
+        val samplerIndex = samplers.length()
+        samplers.put(JSONObject().put("input", inputAccessor).put("output", outputAccessor).put("interpolation", "LINEAR"))
+        channels.put(JSONObject().put("sampler", samplerIndex).put(
+            "target", JSONObject().put("node", jointNodeByBoneId.getValue(boneId)).put("path", "rotation")
+        ))
+    }
+    val animations = parsed.json.optJSONArray("animations") ?: JSONArray()
+    animations.put(JSONObject().put("name", "NOVA Imported Skeleton Animation").put("samplers", samplers).put("channels", channels))
+    buffers.getJSONObject(0).put("byteLength", output.size())
+    parsed.json.put("animations", animations).put("bufferViews", views).put("accessors", accessors).put("buffers", buffers)
+    val raw = parsed.json.toString().toByteArray(Charsets.UTF_8)
+    val jsonChunk = ByteArray((raw.size + 3) / 4 * 4) { 0x20.toByte() }
+    System.arraycopy(raw, 0, jsonChunk, 0, raw.size)
+    val binary = output.toByteArray()
+    val binaryChunk = ByteArray((binary.size + 3) / 4 * 4)
+    System.arraycopy(binary, 0, binaryChunk, 0, binary.size)
+    val total = 12 + 8 + jsonChunk.size + 8 + binaryChunk.size
+    return ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN).apply {
+        putInt(0x46546C67).putInt(2).putInt(total)
+        putInt(jsonChunk.size).putInt(0x4E4F534A).put(jsonChunk)
+        putInt(binaryChunk.size).putInt(0x004E4942).put(binaryChunk)
+    }.array()
+}
