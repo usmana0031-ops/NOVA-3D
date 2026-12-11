@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class EditableMeshTest {
+    private fun assertClosedManifold(mesh: EditableMesh) {
+        val edgeUse = mutableMapOf<Pair<Int, Int>, Int>()
+        mesh.faces.forEach { face ->
+            face.vertices.indices.forEach { i ->
+                val a = face.vertices[i]
+                val b = face.vertices[(i + 1) % face.vertices.size]
+                val edge = if (a < b) a to b else b to a
+                edgeUse[edge] = (edgeUse[edge] ?: 0) + 1
+            }
+        }
+        assertTrue("Every edge in a closed cube-derived mesh must be used twice: $edgeUse",
+            edgeUse.values.all { it == 2 })
+    }
     @Test fun cubeStartsValid() {
         val mesh=EditableMesh.cube()
         assertTrue(mesh.validate().isEmpty())
@@ -14,13 +27,15 @@ class EditableMeshTest {
         val mesh=EditableMesh.cube().extrudeFace(1,.5f)
         assertTrue(mesh.validate().isEmpty())
         assertEquals(12,mesh.vertices.size)
-        assertEquals(11,mesh.faces.size)
+        assertEquals(10,mesh.faces.size)
+        assertClosedManifold(mesh)
     }
     @Test fun insetCreatesInnerFaceAndRing() {
         val mesh=EditableMesh.cube().insetFace(1,.2f)
         assertTrue(mesh.validate().isEmpty())
         assertEquals(12,mesh.vertices.size)
-        assertEquals(11,mesh.faces.size)
+        assertEquals(10,mesh.faces.size)
+        assertClosedManifold(mesh)
     }
     @Test fun subdivisionReplacesSelectedPolygonWithTriangles() {
         val mesh=EditableMesh.cube().subdivideFace(1)
