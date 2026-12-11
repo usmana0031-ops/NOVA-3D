@@ -5,6 +5,7 @@ NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose a
 ## Implemented editor foundation
 
 - Native Android app and Filament-backed 3D viewport.
+- Camera orbit, pan and pinch zoom, with Home/Front/Back/Left/Right/Top/Isometric presets and per-project saved camera eye position.
 - Embedded GLTF starter scene and Android document-picker import for GLB/glTF.
 - NOVA scene primitives: cube, sphere, cylinder and cone.
 - Object selection, multi-selection, rename, duplicate, delete, group and ungroup.
@@ -29,11 +30,10 @@ A `.nova3d.json` file contains project name, scene transforms, primitive data, l
 ## Remaining development
 
 - Accurate camera-space axis projection and drag math for all gizmos.
-- Dedicated camera controls, view presets and camera save/restore.
 - Editable hierarchy and transforms inside imported GLB/glTF files.
 - Texture maps, UV controls, PBR material slots and material/asset browser.
 - Multiple lights, environment maps, shadows and render-quality controls.
-- Keyframe easing, animation tracks, imported-rig support and timeline scrubbing polish.
+- Animation tracks, imported-rig support and timeline scrubbing polish.
 - Imported GLB/GLTF internal-node editing and export are not yet implemented. OBJ export currently includes NOVA-created primitives only; imported models and material textures are excluded.\n- Native GLB/GLTF scene export and video rendering pipeline.
 - AI Director provider integration or an on-device AI model; no live AI service is currently connected.
 - Automated unit/UI/instrumentation coverage and physical-device QA across supported Android devices.
