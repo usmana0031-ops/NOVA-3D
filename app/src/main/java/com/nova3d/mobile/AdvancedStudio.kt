@@ -556,6 +556,35 @@ internal data class NovaRenderSettings(
     val width:Int=1024,val height:Int=1024,val exposure:Float=1f,val ambient:Float=.28f,val samples:Int=1,
     val fogDensity:Float=0f,val shadowsEnabled:Boolean=true,val fogColor:Int=AndroidColor.rgb(150,165,185)
 )
+
+internal fun novaDepthFogAmount(density: Float, cameraDepth: Float): Float {
+    require(density.isFinite() && density in 0f..0.35f && cameraDepth.isFinite())
+    return (1.0 - kotlin.math.exp((-density * (cameraDepth - 5f).coerceAtLeast(0f)).toDouble()))
+        .toFloat().coerceIn(0f, 0.9f)
+}
+
+internal data class NovaShadowFootprint(
+    val center: Triple<Float, Float, Float>,
+    val ring: List<Triple<Float, Float, Float>>
+)
+
+internal fun novaProjectedShadowFootprint(
+    obj: ScenePrimitive, lx: Float, ly: Float, lz: Float, groundY: Float = -0.62f, segments: Int = 16
+): NovaShadowFootprint {
+    require(listOf(lx, ly, lz, groundY).all { it.isFinite() } && ly > 0f && segments in 6..64)
+    val objectHeight = (obj.y + obj.scale * obj.scaleY * 0.5f - groundY).coerceAtLeast(0.05f)
+    val shadowCenterX = obj.x - lx * (objectHeight / ly)
+    val shadowCenterZ = obj.z - lz * (objectHeight / ly)
+    val radiusX = (obj.scale * obj.scaleX * 0.62f).coerceIn(0.08f, 2.5f)
+    val radiusZ = (obj.scale * obj.scaleZ * 0.62f).coerceIn(0.08f, 2.5f)
+    val center = Triple(shadowCenterX, groundY, shadowCenterZ)
+    val ring = (0..segments).map { i ->
+        val angle = 2.0 * PI * i / segments
+        Triple(shadowCenterX + radiusX * cos(angle).toFloat(), groundY,
+            shadowCenterZ + radiusZ * sin(angle).toFloat())
+    }
+    return NovaShadowFootprint(center, ring)
+}
 internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSettings,glbTriangles:List<NovaRenderTriangle> = emptyList()):Bitmap {
     require(settings.width in 128..2048 && settings.height in 128..2048)
     require(settings.exposure.isFinite() && settings.exposure in .1f..4f)
@@ -632,7 +661,7 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
                             mixChannel(AndroidColor.green(sampled),AndroidColor.green(dst)),
                             mixChannel(AndroidColor.blue(sampled),AndroidColor.blue(dst)))
                     } else {
-                        val fogAmount=(1.0-kotlin.math.exp((-settings.fogDensity*(z-5f).coerceAtLeast(0f)).toDouble())).toFloat().coerceIn(0f,.9f)
+                        val fogAmount=novaDepthFogAmount(settings.fogDensity,z)
                         fun fogChannel(src:Int,fog:Int)=(src*(1f-fogAmount)+fog*fogAmount).roundToInt().coerceIn(0,255)
                         pixels[idx]=AndroidColor.rgb(fogChannel(AndroidColor.red(sampled),AndroidColor.red(settings.fogColor)),
                             fogChannel(AndroidColor.green(sampled),AndroidColor.green(settings.fogColor)),
@@ -644,19 +673,8 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
     }
     if(settings.shadowsEnabled) {
         visible.forEach { obj ->
-            val groundY = -0.62f
-            val objectHeight = (obj.y + obj.scale * obj.scaleY * 0.5f - groundY).coerceAtLeast(0.05f)
-            val shadowCenterX = obj.x - lx * (objectHeight / ly.coerceAtLeast(0.05f))
-            val shadowCenterZ = obj.z - lz * (objectHeight / ly.coerceAtLeast(0.05f))
-            val radiusX = (obj.scale * obj.scaleX * 0.62f).coerceIn(0.08f, 2.5f)
-            val radiusZ = (obj.scale * obj.scaleZ * 0.62f).coerceIn(0.08f, 2.5f)
-            val center = Triple(shadowCenterX, groundY, shadowCenterZ)
-            val ring = (0..16).map { i ->
-                val angle = 2.0 * PI * i / 16.0
-                Triple(shadowCenterX + radiusX * cos(angle).toFloat(), groundY,
-                    shadowCenterZ + radiusZ * sin(angle).toFloat())
-            }
-            for(i in 0 until 16) drawTriangle(center, ring[i], ring[i+1], "#05070C", 0f, 1f, shadowOnly=true, alpha=0.22f)
+            val footprint = novaProjectedShadowFootprint(obj, lx, ly, lz)
+            for(i in 0 until footprint.ring.lastIndex) drawTriangle(footprint.center, footprint.ring[i], footprint.ring[i+1], "#05070C", 0f, 1f, shadowOnly=true, alpha=0.22f)
         }
     }
     visible.forEach{obj->
