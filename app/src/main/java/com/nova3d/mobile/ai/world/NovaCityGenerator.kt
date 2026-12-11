@@ -39,6 +39,7 @@ internal class NovaCityGenerator {
   return NovaGeneratedWorld(label,out.toList(),s,warnings,label+" created with "+out.size+" editable offline scene objects.")
  }
  private fun city(s:NovaWorldSettings,ground:String,add:(String,String,Float,Float,Float,Float,Float,Float,String,Float,Float,String?)->Unit) {
+  val night=s.timeOfDay==NovaTimeOfDay.NIGHT
   val step=7.2f;val w=s.widthBlocks*step;val d=s.depthBlocks*step
   add("City Ground","cube",0f,-.72f,0f,w+5f,.16f,d+5f,ground,.04f,.9f,"ground")
   for(row in 0..s.depthBlocks){val z=(row-s.depthBlocks/2f)*step-step/2f
