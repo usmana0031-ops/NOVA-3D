@@ -531,6 +531,7 @@ private fun Nova3DApp() {
                             onImportProject = { importProject.launch(arrayOf("application/json", "text/json")) },
                             sceneRequestId = directorRequestId,
                             scenePrompt = directorPrompt,
+                            onSceneGenerated = { directorRequestId = 0 },
                             onExportObj = { content ->
                                 pendingObjExport = content
                                 exportObj.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.obj")
@@ -581,7 +582,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId: Int, scenePrompt: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -719,10 +720,11 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
             val generated = generateDirectorScene(scenePrompt)
             objects = objects + generated
             selectedObjectId = generated.lastOrNull()?.id
-            selectedObjectIds = generated.lastOrNull()?.let { setOf(it.id) } ?: emptySet()
+            selectedObjectIds = generated.map { it.id }.toSet()
             animationPlaying = false
             timelineFrame = 0
             animationStatus = "Generated ${generated.size} editable objects from your offline scene brief."
+            onSceneGenerated()
         }
     }
     var gizmoLastX by remember { mutableFloatStateOf(0f) }
