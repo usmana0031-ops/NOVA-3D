@@ -319,6 +319,9 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var selectedObjectIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var gizmoLastX by remember { mutableFloatStateOf(0f) }
     var gizmoLastY by remember { mutableFloatStateOf(0f) }
+    var transformSnapEnabled by remember { mutableStateOf(true) }
+    val transformSnapStep = 0.1f
+    fun snapped(value: Float): Float = if (transformSnapEnabled) kotlin.math.round(value / transformSnapStep) * transformSnapStep else value
     var showRename by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf("") }
     val selectedObject = objects.firstOrNull { it.id == selectedObjectId }
@@ -425,9 +428,9 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                             }
                             updateSelectedMany { obj ->
                                 when (axis) {
-                                    "x" -> obj.copy(x = (obj.x + amount).coerceIn(-3f, 3f))
-                                    "y" -> obj.copy(y = (obj.y + amount).coerceIn(-3f, 3f))
-                                    else -> obj.copy(z = (obj.z + amount).coerceIn(-3f, 3f))
+                                    "x" -> obj.copy(x = snapped((obj.x + amount).coerceIn(-3f, 3f)))
+                                    "y" -> obj.copy(y = snapped((obj.y + amount).coerceIn(-3f, 3f)))
+                                    else -> obj.copy(z = snapped((obj.z + amount).coerceIn(-3f, 3f)))
                                 }
                             }
                         }
