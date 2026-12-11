@@ -67,6 +67,63 @@ private data class ScenePrimitive(
     val roughness: Float = 0.48f
 )
 
+private data class NovaKeyframe(
+    val objectId: String, val frame: Int,
+    val x: Float, val y: Float, val z: Float,
+    val rotationX: Float, val rotationY: Float, val rotationZ: Float,
+    val scale: Float, val scaleX: Float, val scaleY: Float, val scaleZ: Float
+) {
+    fun applyTo(obj: ScenePrimitive) = obj.copy(
+        x = x, y = y, z = z, rotationX = rotationX, rotation = rotationY, rotationZ = rotationZ,
+        scale = scale, scaleX = scaleX, scaleY = scaleY, scaleZ = scaleZ
+    )
+    companion object {
+        fun capture(obj: ScenePrimitive, frame: Int) = NovaKeyframe(
+            obj.id, frame, obj.x, obj.y, obj.z, obj.rotationX, obj.rotation, obj.rotationZ,
+            obj.scale, obj.scaleX, obj.scaleY, obj.scaleZ
+        )
+    }
+}
+
+private fun interpolateKeyframes(obj: ScenePrimitive, keys: List<NovaKeyframe>, frame: Int): ScenePrimitive {
+    val sorted = keys.sortedBy { it.frame }
+    val before = sorted.lastOrNull { it.frame <= frame } ?: return obj
+    val after = sorted.firstOrNull { it.frame >= frame } ?: return before.applyTo(obj)
+    if (before.frame == after.frame) return before.applyTo(obj)
+    val t = ((frame - before.frame).toFloat() / (after.frame - before.frame)).coerceIn(0f, 1f)
+    fun mix(a: Float, b: Float) = a + (b - a) * t
+    return obj.copy(
+        x = mix(before.x, after.x), y = mix(before.y, after.y), z = mix(before.z, after.z),
+        rotationX = mix(before.rotationX, after.rotationX), rotation = mix(before.rotationY, after.rotationY),
+        rotationZ = mix(before.rotationZ, after.rotationZ), scale = mix(before.scale, after.scale),
+        scaleX = mix(before.scaleX, after.scaleX), scaleY = mix(before.scaleY, after.scaleY),
+        scaleZ = mix(before.scaleZ, after.scaleZ)
+    )
+}
+
+private fun loadAnimationKeyframes(raw: String?): List<NovaKeyframe> = runCatching {
+    if (raw.isNullOrBlank()) emptyList() else {
+        val array = JSONArray(raw)
+        (0 until array.length()).map { i ->
+            val o = array.getJSONObject(i)
+            NovaKeyframe(o.getString("objectId"), o.optInt("frame", 0).coerceIn(0, 120),
+                o.optDouble("x", 0.0).toFloat(), o.optDouble("y", 0.0).toFloat(), o.optDouble("z", 0.0).toFloat(),
+                o.optDouble("rotationX", 0.0).toFloat(), o.optDouble("rotationY", 0.0).toFloat(), o.optDouble("rotationZ", 0.0).toFloat(),
+                o.optDouble("scale", 1.0).toFloat(), o.optDouble("scaleX", 1.0).toFloat(),
+                o.optDouble("scaleY", 1.0).toFloat(), o.optDouble("scaleZ", 1.0).toFloat())
+        }
+    }
+}.getOrDefault(emptyList())
+
+private fun saveAnimationKeyframes(keys: List<NovaKeyframe>): String = JSONArray().apply {
+    keys.forEach { key -> put(JSONObject().apply {
+        put("objectId", key.objectId); put("frame", key.frame)
+        put("x", key.x); put("y", key.y); put("z", key.z)
+        put("rotationX", key.rotationX); put("rotationY", key.rotationY); put("rotationZ", key.rotationZ)
+        put("scale", key.scale); put("scaleX", key.scaleX); put("scaleY", key.scaleY); put("scaleZ", key.scaleZ)
+    }) }
+}.toString()
+
 private data class SceneHistorySnapshot(
     val x: Float, val y: Float, val z: Float,
     val rx: Float, val ry: Float, val rz: Float,
@@ -104,6 +161,7 @@ private fun Nova3DApp() {
             .putBoolean("light_enabled", false)
             .remove("model_uri")
             .putString("objects_json", "[]")
+            .putString("animation_json", "[]")
             .apply()
         modelUri = null
 
@@ -122,6 +180,7 @@ private fun Nova3DApp() {
                 .putBoolean("light_enabled", snapshot.optBoolean("light_enabled", false))
                 .putString("model_uri", uri)
                 .putString("objects_json", snapshot.optString("objects_json", "[]"))
+                .putString("animation_json", snapshot.optString("animation_json", "[]"))
                 .apply()
             modelUri = uri
         }
@@ -318,6 +377,10 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var projectSaved by remember { mutableStateOf(false) }
     var autoSaveStatus by remember { mutableStateOf("Auto-save ready") }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
+    var animationFrames by remember { mutableStateOf(loadAnimationKeyframes(prefs.getString("animation_json", null))) }
+    var timelineFrame by remember { mutableIntStateOf(0) }
+    var animationPlaying by remember { mutableStateOf(false) }
+    var animationStatus by remember { mutableStateOf("Ready • 30 FPS • 4 seconds") }
     var undoHistory by remember { mutableStateOf<List<SceneHistorySnapshot>>(emptyList()) }
     var redoHistory by remember { mutableStateOf<List<SceneHistorySnapshot>>(emptyList()) }
     var historyApplying by remember { mutableStateOf(false) }
@@ -366,7 +429,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     }
 
     // Debounced auto-save: persist the current scene and project snapshot after edits settle.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, modelUri, objects, projectName, lightEnabled, lightPower) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames) {
         autoSaveStatus = "Unsaved changes…"
         delay(800)
         val objectsJson = saveSceneObjects(objects)
@@ -378,6 +441,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             .putFloat("light_power", lightPower)
             .putString("model_uri", modelUri)
             .putString("objects_json", objectsJson)
+            .putString("animation_json", saveAnimationKeyframes(animationFrames))
             .apply()
         val snapshot = JSONObject().apply {
             put("x", x); put("y", y); put("z", z)
@@ -387,6 +451,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             put("light_power", lightPower)
             put("model_uri", modelUri ?: "")
             put("objects_json", objectsJson)
+            put("animation_json", saveAnimationKeyframes(animationFrames))
         }.toString()
         onSaveProject(snapshot)
         autoSaveStatus = "Auto-saved"
@@ -418,6 +483,24 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         if (targets.isEmpty()) return
         objects = objects.map { if (it.id in targets) change(it) else it }
     }
+    fun applyAnimationFrame(frame: Int) {
+        val keysByObject = animationFrames.groupBy { it.objectId }
+        objects = objects.map { obj ->
+            val keys = keysByObject[obj.id].orEmpty()
+            if (keys.isEmpty()) obj else interpolateKeyframes(obj, keys, frame)
+        }
+    }
+    fun addAnimationKeyframe() {
+        val targets = expandedSelection()
+        if (targets.isEmpty()) {
+            animationStatus = "Select one or more NOVA objects first."
+            return
+        }
+        val captured = objects.filter { it.id in targets }.map { NovaKeyframe.capture(it, timelineFrame) }
+        animationFrames = (animationFrames.filterNot { old -> captured.any { it.objectId == old.objectId && it.frame == old.frame } } + captured)
+            .sortedWith(compareBy<NovaKeyframe> { it.frame }.thenBy { it.objectId })
+        animationStatus = "Saved ${captured.size} object keyframe(s) at frame $timelineFrame."
+    }
     // Use the geometric center of the full selection as the transform pivot.
     val selectedPivot = objects.filter { it.id in expandedSelection() }.takeIf { it.isNotEmpty() }?.let { group ->
         Triple(group.map { it.x }.average().toFloat(), group.map { it.y }.average().toFloat(), group.map { it.z }.average().toFloat())
@@ -440,6 +523,19 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             else selectedObjectIds + linkedIds
         selectedObjectIds = next
         selectedObjectId = if (id in next) id else next.firstOrNull()
+    }
+
+    LaunchedEffect(animationPlaying, animationFrames) {
+        while (animationPlaying && timelineFrame < 120) {
+            delay(33)
+            val next = (timelineFrame + 1).coerceAtMost(120)
+            timelineFrame = next
+            applyAnimationFrame(next)
+            if (next >= 120) {
+                animationPlaying = false
+                animationStatus = "Playback complete • frame 120"
+            }
+        }
     }
 
     Text("PROJECT  /  $projectName", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
@@ -781,6 +877,62 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     Spacer(Modifier.height(10.dp))
     Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("ANIMATION TIMELINE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("30 FPS • 4s • ${animationFrames.size} keys", color = Muted, fontSize = 9.sp)
+                }
+                Text("FRAME $timelineFrame / 120", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+            Slider(
+                value = timelineFrame.toFloat(),
+                onValueChange = { value ->
+                    animationPlaying = false
+                    timelineFrame = value.toInt().coerceIn(0, 120)
+                    applyAnimationFrame(timelineFrame)
+                },
+                valueRange = 0f..120f,
+                colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Violet)
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Button(onClick = { addAnimationKeyframe() }, enabled = selectedObjectIds.isNotEmpty(),
+                    modifier = Modifier.weight(1.2f), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
+                    Icon(Icons.Default.Add, null, modifier = Modifier.size(15.dp)); Text("Keyframe", fontSize = 10.sp)
+                }
+                OutlinedButton(onClick = {
+                    if (animationPlaying) {
+                        animationPlaying = false
+                        animationStatus = "Playback paused at frame $timelineFrame."
+                    } else {
+                        if (timelineFrame >= 120) timelineFrame = 0
+                        if (animationFrames.isEmpty()) animationStatus = "Add keyframes to animate selected objects."
+                        else { animationPlaying = true; animationStatus = "Playing • 30 FPS" }
+                    }
+                }, modifier = Modifier.weight(1f)) {
+                    Icon(if (animationPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, modifier = Modifier.size(15.dp)); Text(if (animationPlaying) "Pause" else "Play", fontSize = 10.sp)
+                }
+                OutlinedButton(onClick = {
+                    animationPlaying = false; timelineFrame = 0; applyAnimationFrame(0); animationStatus = "Stopped at frame 0."
+                }, modifier = Modifier.weight(.8f)) {
+                    Icon(Icons.Default.Stop, null, modifier = Modifier.size(15.dp)); Text("Stop", fontSize = 10.sp)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(animationStatus, color = Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    animationPlaying = false; animationFrames = emptyList(); timelineFrame = 0
+                    animationStatus = "All keyframes cleared."
+                }, enabled = animationFrames.isNotEmpty()) { Text("Clear keys", color = Color(0xFFFF7B86), fontSize = 9.sp) }
+            }
+            if (animationFrames.isNotEmpty()) {
+                Text(animationFrames.groupBy { it.frame }.toSortedMap().entries.joinToString("   ") { (frame, keys) -> "$frame (${keys.size})" }, color = Cyan, fontSize = 9.sp)
+            }
+            Text("Keyframes animate NOVA-created objects. Imported GLB internals are not animated by this timeline yet.", color = Muted, fontSize = 9.sp)
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
             Text("SCENE LIGHTING", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (lightEnabled) "Warm point light enabled" else "Default studio lighting", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
@@ -864,11 +1016,13 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     .putFloat("light_power", lightPower)
                     .putString("model_uri", modelUri)
                     .putString("objects_json", saveSceneObjects(objects))
+                    .putString("animation_json", saveAnimationKeyframes(animationFrames))
                     .apply()
                 val snapshot = JSONObject().apply {
                     put("x",x); put("y",y); put("z",z); put("rx",rx); put("ry",ry); put("rz",rz)
                     put("scale",uniformScale); put("light_enabled",lightEnabled); put("light_power",lightPower)
                     put("model_uri",modelUri ?: ""); put("objects_json",saveSceneObjects(objects))
+                    put("animation_json", saveAnimationKeyframes(animationFrames))
                 }.toString()
                 onSaveProject(snapshot)
                 projectSaved = true
