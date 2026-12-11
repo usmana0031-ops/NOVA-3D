@@ -161,7 +161,7 @@ fun MeshWorkbenchScreen() {
         } }
         Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("MESH REFINEMENT", style=MaterialTheme.typography.titleMedium)
-            Button(onClick={apply(mesh.smooth(1,.2f),"Smooth"),modifier=Modifier.fillMaxWidth()) { Text("Smooth vertices") }
+            Button(onClick={apply(mesh.smooth(1,.2f),"Smooth")},modifier=Modifier.fillMaxWidth()) { Text("Smooth vertices") }
             OutlinedButton(onClick={if(undo.isNotEmpty()){mesh=undo.last();undo=undo.dropLast(1);selectedFace=selectedFace.coerceAtMost(mesh.faces.lastIndex);message="Undo restored previous mesh."}},enabled=undo.isNotEmpty(),modifier=Modifier.fillMaxWidth()) { Text("Undo mesh operation") }
             OutlinedButton(onClick={mesh=EditableMesh.cube();selectedFace=1;undo=emptyList();message="Reset to clean cube mesh."},modifier=Modifier.fillMaxWidth()) { Text("Reset mesh") }
         } }
