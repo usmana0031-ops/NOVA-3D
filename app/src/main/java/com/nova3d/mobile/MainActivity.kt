@@ -317,6 +317,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     }
     var selectedObjectId by remember { mutableStateOf<String?>(null) }
     var selectedObjectIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var gizmoLastX by remember { mutableFloatStateOf(0f) }
+    var gizmoLastY by remember { mutableFloatStateOf(0f) }
     var showRename by remember { mutableStateOf(false) }
     var renameValue by remember { mutableStateOf("") }
     val selectedObject = objects.firstOrNull { it.id == selectedObjectId }
@@ -400,6 +402,41 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                             selectedObjectIds = emptySet()
                             selectedObjectId = null
                         }
+                    },
+                    onMoveBegin = { _, _, node ->
+                        if (node?.name?.startsWith("nova_gizmo_") == true) {
+                            gizmoLastX = 0f
+                            gizmoLastY = 0f
+                        }
+                    },
+                    onMove = { detector, _, node ->
+                        val axis = node?.name?.removePrefix("nova_gizmo_")
+                        if (axis in setOf("x", "y", "z") && tool == "Move") {
+                            val totalX = detector.lastDistanceX ?: 0f
+                            val totalY = detector.lastDistanceY ?: 0f
+                            val deltaX = totalX - gizmoLastX
+                            val deltaY = totalY - gizmoLastY
+                            gizmoLastX = totalX
+                            gizmoLastY = totalY
+                            val amount = when (axis) {
+                                "x" -> deltaX / 150f
+                                "y" -> -deltaY / 150f
+                                else -> deltaX / 150f
+                            }
+                            updateSelectedMany { obj ->
+                                when (axis) {
+                                    "x" -> obj.copy(x = (obj.x + amount).coerceIn(-3f, 3f))
+                                    "y" -> obj.copy(y = (obj.y + amount).coerceIn(-3f, 3f))
+                                    else -> obj.copy(z = (obj.z + amount).coerceIn(-3f, 3f))
+                                }
+                            }
+                        }
+                    },
+                    onMoveEnd = { _, _, node ->
+                        if (node?.name?.startsWith("nova_gizmo_") == true) {
+                            gizmoLastX = 0f
+                            gizmoLastY = 0f
+                        }
                     }
                 )
             ) {
@@ -411,6 +448,30 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         scale = nodeScale,
                         isEditable = true
                     )
+                }
+                if (selectedObject != null && tool == "Move") {
+                    val obj = selectedObject
+                    val axisXMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFFFF6677)) }
+                    val axisYMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF65D68A)) }
+                    val axisZMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF63A8FF)) }
+                    CylinderNode(radius = 0.018f, height = 0.62f, materialInstance = axisXMaterial,
+                        position = Position(obj.x + 0.32f, obj.y, obj.z), rotation = Rotation(0f, 0f, 90f),
+                        apply = { name = "nova_gizmo_x"; isEditable = true })
+                    ConeNode(radius = 0.055f, height = 0.16f, materialInstance = axisXMaterial,
+                        position = Position(obj.x + 0.72f, obj.y, obj.z), rotation = Rotation(0f, 0f, -90f),
+                        apply = { name = "nova_gizmo_x"; isEditable = true })
+                    CylinderNode(radius = 0.018f, height = 0.62f, materialInstance = axisYMaterial,
+                        position = Position(obj.x, obj.y + 0.32f, obj.z),
+                        apply = { name = "nova_gizmo_y"; isEditable = true })
+                    ConeNode(radius = 0.055f, height = 0.16f, materialInstance = axisYMaterial,
+                        position = Position(obj.x, obj.y + 0.72f, obj.z),
+                        apply = { name = "nova_gizmo_y"; isEditable = true })
+                    CylinderNode(radius = 0.018f, height = 0.62f, materialInstance = axisZMaterial,
+                        position = Position(obj.x, obj.y, obj.z + 0.32f), rotation = Rotation(90f, 0f, 0f),
+                        apply = { name = "nova_gizmo_z"; isEditable = true })
+                    ConeNode(radius = 0.055f, height = 0.16f, materialInstance = axisZMaterial,
+                        position = Position(obj.x, obj.y, obj.z + 0.72f), rotation = Rotation(90f, 0f, 0f),
+                        apply = { name = "nova_gizmo_z"; isEditable = true })
                 }
                 objects.forEach { obj ->
                     val isSelected = obj.id in selectedObjectIds
