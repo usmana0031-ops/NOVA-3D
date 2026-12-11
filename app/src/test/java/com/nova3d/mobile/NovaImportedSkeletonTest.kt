@@ -31,6 +31,22 @@ class NovaImportedSkeletonTest {
         assertEquals(0.25, node.getJSONArray("translation").getDouble(1), 0.00001)
     }
 
+    @Test fun exportsTimelineTracksAgainstOriginalImportedJointNodes() {
+        val source = skinnedFixture()
+        val imported = extractNovaImportedSkeleton(source)
+        val child = imported.rig.bones.first { it.id == "glb_node_1" }
+        val keys = listOf(NovaRigKeyframe(child.id, 0, 0f), NovaRigKeyframe(child.id, 30, 90f))
+        val animated = appendNovaImportedSkeletonAnimationToGlb(source, imported.rig, imported.jointNodeByBoneId, keys)
+        val json = readJson(animated)
+        val animation = json.getJSONArray("animations").getJSONObject(0)
+        assertEquals("NOVA Imported Skeleton Animation", animation.getString("name"))
+        assertEquals(1, animation.getJSONArray("channels").length())
+        assertEquals(1, animation.getJSONArray("channels").getJSONObject(0).getJSONObject("target").getInt("node"))
+        assertEquals("rotation", animation.getJSONArray("channels").getJSONObject(0).getJSONObject("target").getString("path"))
+        assertEquals("LINEAR", animation.getJSONArray("samplers").getJSONObject(0).getString("interpolation"))
+        assertTrue(json.getJSONArray("buffers").getJSONObject(0).getInt("byteLength") > 0)
+    }
+
     @Test fun rejectsNonPlanarJointRotationInsteadOfFlatteningIt() {
         val source = skinnedFixture(tiltedChild = true)
         assertTrue(runCatching { extractNovaImportedSkeleton(source) }.isFailure)
