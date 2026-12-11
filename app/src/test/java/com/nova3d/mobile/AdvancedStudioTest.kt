@@ -219,4 +219,22 @@ class AdvancedStudioTest {
         assertTrue(runCatching { NovaRigDocument.fromJson("""{"format":"other"}""") }.isFailure)
     }
 
+    @Test fun importedGlbReceivesNovaSkinJointsAndVertexInfluences() {
+        val rig = NovaRigDocument.humanoid().copy(weights=mapOf(0 to listOf(NovaInfluence("spine",1f))))
+        val skinned = attachNovaRigToGlb(fixtureGlb("skin-target"),rig)
+        val json = mergedJson(skinned)
+        assertEquals(1, json.getJSONArray("skins").length())
+        assertEquals(7, json.getJSONArray("skins").getJSONObject(0).getJSONArray("joints").length())
+        assertEquals(0, json.getJSONArray("nodes").getJSONObject(0).getInt("skin"))
+        val attributes = json.getJSONArray("meshes").getJSONObject(0).getJSONArray("primitives").getJSONObject(0).getJSONObject("attributes")
+        assertTrue(attributes.has("JOINTS_0"))
+        assertTrue(attributes.has("WEIGHTS_0"))
+        assertEquals(1, json.getJSONArray("accessors").getJSONObject(attributes.getInt("WEIGHTS_0")).getInt("count"))
+    }
+
+    @Test fun importedGlbRigBindingRejectsMismatchedVertexWeights() {
+        val rig = NovaRigDocument.humanoid().copy(weights=mapOf(99 to listOf(NovaInfluence("root",1f))))
+        assertTrue(runCatching { attachNovaRigToGlb(fixtureGlb("bad-skin-target"),rig) }.isFailure)
+    }
+
 }
