@@ -6,6 +6,69 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.io.ByteArrayOutputStream
 
+
+/** Applies saved NOVA imported-node TRS edits to the original GLB before scene export. */
+internal fun applyImportedNodeEditsToGlb(glbBytes: ByteArray, editsJson: String): ByteArray {
+    if (editsJson.isBlank() || editsJson == "[]") return glbBytes
+    val input = ByteBuffer.wrap(glbBytes).order(ByteOrder.LITTLE_ENDIAN)
+    require(input.remaining() >= 20 && input.int == 0x46546C67) { "Invalid GLB header." }
+    require(input.int == 2) { "Only GLB 2.0 is supported." }
+    val declaredLength = input.int
+    require(declaredLength == glbBytes.size) { "GLB length header does not match the file size." }
+    var json: JSONObject? = null
+    var binary = ByteArray(0)
+    while (input.remaining() >= 8) {
+        val length = input.int
+        val type = input.int
+        require(length >= 0 && length <= input.remaining()) { "GLB chunk length is invalid." }
+        val chunk = ByteArray(length)
+        input.get(chunk)
+        when (type) {
+            0x4E4F534A -> json = JSONObject(String(chunk, Charsets.UTF_8).trimEnd(' ', '\u0000'))
+            0x004E4942 -> binary = chunk
+        }
+    }
+    val root = json ?: error("GLB JSON chunk is missing.")
+    val nodes = root.optJSONArray("nodes") ?: JSONArray()
+    val edits = JSONArray(editsJson)
+    for (i in 0 until edits.length()) {
+        val edit = edits.optJSONObject(i) ?: continue
+        val index = edit.optInt("index", -1)
+        if (index !in 0 until nodes.length()) continue
+        val node = nodes.optJSONObject(index) ?: continue
+        val expectedName = edit.optString("name", "")
+        if (expectedName.isNotBlank() && node.optString("name", "") != expectedName) continue
+        val translation = JSONArray().put(edit.optDouble("px", 0.0)).put(edit.optDouble("py", 0.0)).put(edit.optDouble("pz", 0.0))
+        val rx = Math.toRadians(edit.optDouble("rx", 0.0)) / 2.0
+        val ry = Math.toRadians(edit.optDouble("ry", 0.0)) / 2.0
+        val rz = Math.toRadians(edit.optDouble("rz", 0.0)) / 2.0
+        val sx = kotlin.math.sin(rx); val cx = kotlin.math.cos(rx)
+        val sy = kotlin.math.sin(ry); val cy = kotlin.math.cos(ry)
+        val sz = kotlin.math.sin(rz); val cz = kotlin.math.cos(rz)
+        val rotation = JSONArray()
+            .put(sx * cy * cz - cx * sy * sz)
+            .put(cx * sy * cz + sx * cy * sz)
+            .put(cx * cy * sz - sx * sy * cz)
+            .put(cx * cy * cz + sx * sy * sz)
+        val scale = JSONArray().put(edit.optDouble("sx", 1.0)).put(edit.optDouble("sy", 1.0)).put(edit.optDouble("sz", 1.0))
+        node.remove("matrix")
+        node.put("translation", translation).put("rotation", rotation).put("scale", scale)
+    }
+    val raw = root.toString().toByteArray(Charsets.UTF_8)
+    val jsonLength = (raw.size + 3) / 4 * 4
+    val jsonChunk = ByteArray(jsonLength) { 0x20.toByte() }
+    System.arraycopy(raw, 0, jsonChunk, 0, raw.size)
+    val binaryLength = (binary.size + 3) / 4 * 4
+    val binaryChunk = ByteArray(binaryLength)
+    System.arraycopy(binary, 0, binaryChunk, 0, binary.size)
+    val total = 12 + 8 + jsonChunk.size + if (binary.isNotEmpty()) 8 + binaryChunk.size else 0
+    return ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN).apply {
+        putInt(0x46546C67).putInt(2).putInt(total)
+        putInt(jsonChunk.size).putInt(0x4E4F534A).put(jsonChunk)
+        if (binary.isNotEmpty()) putInt(binaryChunk.size).putInt(0x004E4942).put(binaryChunk)
+    }.array()
+}
+
 /** Merges a NOVA-generated GLB chunk into an imported GLB without flattening the imported hierarchy. */
 internal fun mergeGlbScenes(importedGlb: ByteArray, novaGlb: ByteArray): ByteArray {
     data class Glb(val json: JSONObject, val binary: ByteArray)
