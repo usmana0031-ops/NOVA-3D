@@ -49,6 +49,14 @@ class NovaCityGeneratorTest {
   val g=NovaCityGenerator();val world=g.generate("Create a snowy mountain environment")
   assertTrue(world.objects.count{it.name.startsWith("Snow flake")} > 20)
  }
+ @Test fun atmosphereRespectsSceneObjectBudget(){
+  val g=NovaCityGenerator()
+  val settings=g.settingsFromPrompt("Create a huge rainy city at night").copy(maxObjects=80)
+  val world=g.generate("Create a huge rainy city at night",settings)
+  assertTrue(world.objects.size<=80)
+  assertTrue(world.objects.all{it.id.isNotBlank()})
+  assertTrue(world.warnings.any{it.contains("Object limit")})
+ }
  @Test fun batchOneEngineRunsCityGenerationEndToEnd(){
   val p="Create a city with roads and buildings";val prepared=NovaAiDirector().prepare(NovaCommandInput(p))
   val executor=NovaCityTaskExecutor(p);val result=NovaAiDirector().execute(prepared,true,executor)
