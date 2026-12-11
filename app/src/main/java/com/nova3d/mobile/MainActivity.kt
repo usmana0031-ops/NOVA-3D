@@ -937,6 +937,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     var selectedObjectIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var importedModelRoot by remember { mutableStateOf<SceneModelNode?>(null) }
     var selectedImportedNode by remember { mutableStateOf<SceneNode?>(null) }
+    var importedAnimationSpeed by remember { mutableFloatStateOf(1f) }
+    var importedAnimationLoop by remember { mutableStateOf(true) }
     LaunchedEffect(sceneRequestId) {
         if (sceneRequestId > 0) {
             val generated = generateDirectorScene(scenePrompt)
@@ -1249,6 +1251,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     val rootHolder = remember(modelInstance) { arrayOfNulls<SceneModelNode>(1) }
                     ModelNode(
                         modelInstance = modelInstance,
+                        autoAnimate = false,
                         position = nodePosition,
                         rotation = nodeRotation,
                         scale = nodeScale,
@@ -1791,6 +1794,30 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     AxisSlider("Node Z", node.position.z, -5f, 5f) { value -> val p = node.position; node.position = Position(p.x, p.y, value) }
                     AxisSlider("Node Rotate Y°", node.rotation.y, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, value, r.z) }
                     AxisSlider("Node Scale", node.scale.x, 0.1f, 4f) { value -> node.scale = Scale(value) }
+                }
+                if (importedModelRoot!!.animationCount > 0) {
+                    Divider(color = Color(0xFF30394D))
+                    Text("IMPORTED GLTF ANIMATION CLIPS • ${importedModelRoot!!.animationCount}", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    AxisSlider("Clip speed", importedAnimationSpeed, 0.1f, 2.5f) { importedAnimationSpeed = it }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Loop imported animation", color = Color.White, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        Switch(checked = importedAnimationLoop, onCheckedChange = { importedAnimationLoop = it })
+                    }
+                    importedModelRoot!!.animationCount.let { count ->
+                        (0 until count).forEach { clipIndex ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = { importedModelRoot?.playAnimation(clipIndex, speed = importedAnimationSpeed, loop = importedAnimationLoop) },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Violet)
+                                ) { Text("Play Clip ${clipIndex + 1}", fontSize = 9.sp) }
+                                OutlinedButton(
+                                    onClick = { importedModelRoot?.stopAnimation(clipIndex) },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Stop Clip", fontSize = 9.sp) }
+                            }
+                        }
+                    }
                 }
             }
         }
