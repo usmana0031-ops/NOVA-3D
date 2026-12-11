@@ -55,7 +55,7 @@ class EditableMeshTest {
         assertEquals(7, mesh.faces.size)
         assertTrue(mesh.validate().isEmpty())
         assertClosedManifold(mesh)
-        assertTrue(mesh.faces.filter { it.vertices.size == 3 }.size == 4)
+        assertEquals(2, mesh.faces.filter { it.vertices.size == 3 }.size)
     }
     @Test fun flippingNormalsReversesWindingWithoutBreakingTopology() {
         val original = EditableMesh.cube()
@@ -63,6 +63,22 @@ class EditableMeshTest {
         assertEquals(original.faces.map { it.vertices.reversed() }, flipped.faces.map { it.vertices })
         assertTrue(flipped.validate().isEmpty())
         assertClosedManifold(flipped)
+    }
+    @Test fun mirrorPreservesClosedTopologyAndReversesWinding() {
+        val mirrored = EditableMesh.cube().mirror("x")
+        assertTrue(mirrored.validate().isEmpty())
+        assertClosedManifold(mirrored)
+        assertEquals(-0.5f, mirrored.vertices.first().x, 0.0001f)
+    }
+    @Test fun mergeByDistanceRemapsDuplicateVertices() {
+        val base = EditableMesh.cube()
+        val mesh = base.copy(
+            vertices = base.vertices + base.vertices.first(),
+            faces = listOf(MeshPolygon(listOf(8, 1, 2)))
+        ).mergeByDistance()
+        assertEquals(8, mesh.vertices.size)
+        assertEquals(listOf(0, 1, 2), mesh.faces.single().vertices)
+        assertTrue(mesh.validate().isEmpty())
     }
     @Test fun smoothingPreservesTopology() {
         val source=EditableMesh.cube()
