@@ -63,7 +63,7 @@ internal fun applyMaterialPreset(obj: ScenePrimitive, preset: String): ScenePrim
     "matte" -> obj.copy(metallic = 0.02f, roughness = 0.88f)
     "ceramic" -> obj.copy(metallic = 0.12f, roughness = 0.18f)
     "rubber" -> obj.copy(metallic = 0f, roughness = 0.96f)
-    "glass look" -> obj.copy(metallic = 0.05f, roughness = 0.06f)
+    "glossy" -> obj.copy(metallic = 0.05f, roughness = 0.06f)
     else -> obj
 }
 
@@ -1594,7 +1594,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 Text(selectedObject.colorHex.uppercase() + "  •  applies to selected objects", color = Muted, fontSize = 9.sp)
                 Text("PBR MATERIAL PRESETS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("Metal", "Plastic", "Matte", "Ceramic", "Rubber", "Glass Look").forEach { preset ->
+                    listOf("Metal", "Plastic", "Matte", "Ceramic", "Rubber", "Glossy").forEach { preset ->
                         OutlinedButton(
                             onClick = { updateSelectedMany { applyMaterialPreset(it, preset) } },
                             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
