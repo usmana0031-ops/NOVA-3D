@@ -86,14 +86,20 @@ private data class NovaKeyframe(
     }
 }
 
-private fun interpolateKeyframes(obj: ScenePrimitive, keys: List<NovaKeyframe>, frame: Int): ScenePrimitive {
+private fun interpolateKeyframes(obj: ScenePrimitive, keys: List<NovaKeyframe>, frame: Int, easing: String = "Linear"): ScenePrimitive {
     val sorted = keys.sortedBy { it.frame }
     val before = sorted.lastOrNull { it.frame <= frame }
     val after = sorted.firstOrNull { it.frame >= frame }
     if (before == null) return after?.applyTo(obj) ?: obj
     if (after == null) return before.applyTo(obj)
     if (before.frame == after.frame) return before.applyTo(obj)
-    val t = ((frame - before.frame).toFloat() / (after.frame - before.frame)).coerceIn(0f, 1f)
+    val rawT = ((frame - before.frame).toFloat() / (after.frame - before.frame)).coerceIn(0f, 1f)
+    val t = when (easing) {
+        "Ease In" -> rawT * rawT
+        "Ease Out" -> 1f - (1f - rawT) * (1f - rawT)
+        "Ease In-Out" -> if (rawT < 0.5f) 2f * rawT * rawT else 1f - ((-2f * rawT + 2f) * (-2f * rawT + 2f)) / 2f
+        else -> rawT
+    }
     fun mix(a: Float, b: Float) = a + (b - a) * t
     return obj.copy(
         x = mix(before.x, after.x), y = mix(before.y, after.y), z = mix(before.z, after.z),
@@ -271,6 +277,7 @@ private fun Nova3DApp() {
             .remove("model_uri")
             .putString("objects_json", "[]")
             .putString("animation_json", "[]")
+            .putString("animation_easing", "Linear")
             .apply()
         modelUri = null
 
@@ -290,6 +297,7 @@ private fun Nova3DApp() {
                 .putString("model_uri", uri)
                 .putString("objects_json", snapshot.optString("objects_json", "[]"))
                 .putString("animation_json", snapshot.optString("animation_json", "[]"))
+                .putString("animation_easing", snapshot.optString("animation_easing", "Linear"))
                 .apply()
             modelUri = uri
         }
@@ -503,6 +511,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     var autoSaveStatus by remember { mutableStateOf("Auto-save ready") }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
     var animationFrames by remember { mutableStateOf(loadAnimationKeyframes(prefs.getString("animation_json", null))) }
+    var animationEasing by remember { mutableStateOf(prefs.getString("animation_easing", "Linear") ?: "Linear") }
     var timelineFrame by remember { mutableIntStateOf(0) }
     var animationPlaying by remember { mutableStateOf(false) }
     var animationStatus by remember { mutableStateOf("Ready • 30 FPS • 4 seconds") }
@@ -560,7 +569,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     }
 
     // Debounced auto-save: persist the current scene and project snapshot after edits settle.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing) {
         autoSaveStatus = "Unsaved changes…"
         delay(800)
         val objectsJson = saveSceneObjects(objects)
@@ -573,6 +582,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             .putString("model_uri", modelUri)
             .putString("objects_json", objectsJson)
             .putString("animation_json", saveAnimationKeyframes(animationFrames))
+            .putString("animation_easing", animationEasing)
             .apply()
         val snapshot = JSONObject().apply {
             put("x", x); put("y", y); put("z", z)
@@ -583,6 +593,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             put("model_uri", modelUri ?: "")
             put("objects_json", objectsJson)
             put("animation_json", saveAnimationKeyframes(animationFrames))
+            put("animation_easing", animationEasing)
         }.toString()
         onSaveProject(snapshot)
         autoSaveStatus = "Auto-saved"
@@ -618,7 +629,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         val keysByObject = animationFrames.groupBy { it.objectId }
         objects = objects.map { obj ->
             val keys = keysByObject[obj.id].orEmpty()
-            if (keys.isEmpty()) obj else interpolateKeyframes(obj, keys, frame)
+            if (keys.isEmpty()) obj else interpolateKeyframes(obj, keys, frame, animationEasing)
         }
     }
     fun addAnimationKeyframe() {
@@ -656,7 +667,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         selectedObjectId = if (id in next) id else next.firstOrNull()
     }
 
-    LaunchedEffect(animationPlaying, animationFrames) {
+    LaunchedEffect(animationPlaying, animationFrames, animationEasing) {
         while (animationPlaying && timelineFrame < 120) {
             delay(33)
             val next = (timelineFrame + 1).coerceAtMost(120)
@@ -1010,6 +1021,23 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 }
                 Text("FRAME $timelineFrame / 120", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("EASING", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 8.dp))
+                listOf("Linear", "Ease In", "Ease Out", "Ease In-Out").forEach { mode ->
+                    val active = animationEasing == mode
+                    Surface(
+                        onClick = { animationEasing = mode },
+                        color = if (active) Violet.copy(alpha = 0.28f) else Color(0xFF20283A),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 2.dp)
+                    ) {
+                        Text(mode, color = if (active) Cyan else Muted, fontSize = 8.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 8.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
+            }
             Slider(
                 value = timelineFrame.toFloat(),
                 onValueChange = { value ->
@@ -1143,12 +1171,14 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     .putString("model_uri", modelUri)
                     .putString("objects_json", saveSceneObjects(objects))
                     .putString("animation_json", saveAnimationKeyframes(animationFrames))
+                    .putString("animation_easing", animationEasing)
                     .apply()
                 val snapshot = JSONObject().apply {
                     put("x",x); put("y",y); put("z",z); put("rx",rx); put("ry",ry); put("rz",rz)
                     put("scale",uniformScale); put("light_enabled",lightEnabled); put("light_power",lightPower)
                     put("model_uri",modelUri ?: ""); put("objects_json",saveSceneObjects(objects))
                     put("animation_json", saveAnimationKeyframes(animationFrames))
+                    put("animation_easing", animationEasing)
                 }.toString()
                 onSaveProject(snapshot)
                 projectSaved = true
@@ -1198,6 +1228,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 put("model_uri", modelUri ?: "")
                 put("objects_json", objectsJson)
                 put("animation_json", saveAnimationKeyframes(animationFrames))
+                put("animation_easing", animationEasing)
             }.toString()
             onExportProject(snapshot)
         },
