@@ -237,4 +237,34 @@ class AdvancedStudioTest {
         assertTrue(runCatching { attachNovaRigToGlb(fixtureGlb("bad-skin-target"),rig) }.isFailure)
     }
 
+    private fun fixtureRenderGlb(): ByteArray {
+        val json = """{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"translation":[1,0,0]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],"buffers":[{"byteLength":36}]}"""
+        val raw=json.toByteArray(Charsets.UTF_8)
+        val jsonChunk=ByteArray((raw.size+3)/4*4){0x20.toByte()}
+        System.arraycopy(raw,0,jsonChunk,0,raw.size)
+        val binary=java.nio.ByteBuffer.allocate(36).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0f).putFloat(0f).putFloat(0f)
+            .putFloat(1f).putFloat(0f).putFloat(0f)
+            .putFloat(0f).putFloat(1f).putFloat(0f).array()
+        val total=12+8+jsonChunk.size+8+binary.size
+        return java.nio.ByteBuffer.allocate(total).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(0x46546C67).putInt(2).putInt(total)
+            putInt(jsonChunk.size).putInt(0x4E4F534A).put(jsonChunk)
+            putInt(binary.size).putInt(0x004E4942).put(binary)
+        }.array()
+    }
+
+    @Test fun importedGlbTriangleExtractionIncludesNodeTranslation() {
+        val triangles=extractGlbRenderTriangles(fixtureRenderGlb())
+        assertEquals(1,triangles.size)
+        assertEquals(1f,triangles[0].a.first,0.0001f)
+        assertEquals(2f,triangles[0].b.first,0.0001f)
+        assertEquals(1f,triangles[0].c.first,0.0001f)
+        assertEquals(1f,triangles[0].c.second,0.0001f)
+    }
+
+    @Test fun importedGlbRendererRejectsIncompleteTriangleGeometry() {
+        assertTrue(runCatching { extractGlbRenderTriangles(fixtureGlb("one-point")) }.isFailure)
+    }
+
 }
