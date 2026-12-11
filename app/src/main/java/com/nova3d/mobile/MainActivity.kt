@@ -536,13 +536,34 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     )
                 }
                 if (selectedObject != null && tool == "Rotate") {
-                    val obj = selectedObject
-                    val axisXMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFFFF6677)) }
-                    val axisYMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF65D68A)) }
-                    val axisZMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF63A8FF)) }
-                    SphereNode(radius = 0.105f, materialInstance = axisXMaterial, position = Position(pivotX + 0.72f, pivotY, pivotZ), apply = { name = "nova_gizmo_rotate_x"; isEditable = true })
-                    SphereNode(radius = 0.105f, materialInstance = axisYMaterial, position = Position(pivotX, pivotY + 0.72f, pivotZ), apply = { name = "nova_gizmo_rotate_y"; isEditable = true })
-                    SphereNode(radius = 0.105f, materialInstance = axisZMaterial, position = Position(pivotX, pivotY, pivotZ + 0.72f), apply = { name = "nova_gizmo_rotate_z"; isEditable = true })
+                    val ringRadius = 0.78f
+                    val ringSegments = 40
+                    val ringDotRadius = 0.026f
+                    val axisXMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFFFF6677), metallic = 0.15f, roughness = 0.3f) }
+                    val axisYMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF65D68A), metallic = 0.15f, roughness = 0.3f) }
+                    val axisZMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF63A8FF), metallic = 0.15f, roughness = 0.3f) }
+                    // Build each rotation ring from closely spaced 3D segments. Every segment
+                    // carries the same axis handle name so dragging anywhere on a ring works.
+                    for (segment in 0 until ringSegments) {
+                        val angle = (2.0 * Math.PI * segment / ringSegments)
+                        val a = kotlin.math.cos(angle).toFloat() * ringRadius
+                        val b = kotlin.math.sin(angle).toFloat() * ringRadius
+                        key("rotate_x_$segment") {
+                            SphereNode(radius = ringDotRadius, materialInstance = axisXMaterial,
+                                position = Position(pivotX, pivotY + a, pivotZ + b),
+                                apply = { name = "nova_gizmo_rotate_x"; isEditable = true })
+                        }
+                        key("rotate_y_$segment") {
+                            SphereNode(radius = ringDotRadius, materialInstance = axisYMaterial,
+                                position = Position(pivotX + a, pivotY, pivotZ + b),
+                                apply = { name = "nova_gizmo_rotate_y"; isEditable = true })
+                        }
+                        key("rotate_z_$segment") {
+                            SphereNode(radius = ringDotRadius, materialInstance = axisZMaterial,
+                                position = Position(pivotX + a, pivotY + b, pivotZ),
+                                apply = { name = "nova_gizmo_rotate_z"; isEditable = true })
+                        }
+                    }
                 }
                 if (selectedObject != null && tool == "Scale") {
                     val obj = selectedObject
