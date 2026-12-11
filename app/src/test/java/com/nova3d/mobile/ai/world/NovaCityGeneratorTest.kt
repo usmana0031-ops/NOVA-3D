@@ -29,7 +29,7 @@ class NovaCityGeneratorTest {
  }
  @Test fun defaultCityCountExpandsGridToFitAllBuildings(){
   val settings=NovaCityGenerator().settingsFromPrompt("Create a huge city")
-  assertEquals(settings.buildingCount,settings.widthBlocks*settings.depthBlocks.coerceAtLeast(1).let { cells -> minOf(cells,settings.buildingCount) })
+  assertTrue(settings.widthBlocks*settings.depthBlocks>=settings.buildingCount)
   assertTrue(settings.widthBlocks>=6)
   assertTrue(settings.depthBlocks>=6)
  }
