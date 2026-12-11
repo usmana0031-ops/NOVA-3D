@@ -81,8 +81,10 @@ internal fun attachNovaRigToGlb(glbBytes: ByteArray, rig: NovaRigDocument, keyfr
             val primitive = primitives.getJSONObject(primitiveIndex)
             val attributes = primitive.optJSONObject("attributes") ?: error("Mesh primitive has no attributes.")
             val positionIndex = attributes.optInt("POSITION", -1)
-            require(positionIndex in 0 until accessors.length() && accessors.getJSONObject(positionIndex).optInt("count") == vertexCount) {
-                "Mesh vertex count does not match rig weights."
+            require(positionIndex in 0 until accessors.length()) { "Mesh primitive has no valid POSITION accessor." }
+            val positionAccessor=accessors.getJSONObject(positionIndex)
+            require(positionAccessor.optInt("componentType")==5126 && positionAccessor.optString("type")=="VEC3" && positionAccessor.optInt("count")==vertexCount) {
+                "Rig binding requires matching FLOAT/VEC3 POSITION accessors for every primitive."
             }
             primitiveRefs += primitive
         }
