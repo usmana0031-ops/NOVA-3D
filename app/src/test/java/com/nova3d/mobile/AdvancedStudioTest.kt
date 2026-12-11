@@ -267,4 +267,20 @@ class AdvancedStudioTest {
         assertTrue(runCatching { extractGlbRenderTriangles(fixtureGlb("one-point")) }.isFailure)
     }
 
+    @Test fun rigValidationRejectsParentCycles() {
+        val rig = NovaRigDocument(
+            listOf(NovaBone("root","Root","arm",0f,0f,0f),NovaBone("arm","Arm","root",0f,1f,0f)),
+            emptyMap()
+        )
+        assertTrue(rig.validate().any { it.contains("cycle") })
+    }
+
+    @Test fun rigValidationRequiresSingleRootBone() {
+        val rig = NovaRigDocument(
+            listOf(NovaBone("root_a","Root A",null,0f,0f,0f),NovaBone("root_b","Root B",null,0f,1f,0f)),
+            emptyMap()
+        )
+        assertTrue(rig.validate().any { it.contains("exactly one root") })
+    }
+
 }
