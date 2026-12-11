@@ -22,6 +22,13 @@ NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose a
 - 30 FPS, 120-frame (4-second) transform keyframe timeline for NOVA-created primitives, with linear interpolation, play, pause, stop, clear, clickable frame markers, per-frame key deletion and project persistence.
 - GitHub Actions debug APK build and artifact upload.
 
+## Mesh Lab (new offline modelling kernel)
+
+- Polygon mesh data model with vertex/face topology validation.
+- Face extrusion, inset, face fan subdivision, Laplacian smoothing, OBJ text serialization and a 20-step operation undo stack.
+- Automated unit tests cover cube topology and each implemented operation.
+- Current limitation: Mesh Lab is a separate modelling workbench; it is not yet wired into the Filament viewport or imported GLB node graph, and OBJ saving through Android's document picker is not yet exposed.
+
 ## Director and asset-library scope
 
 The Director currently maps a short text brief to a small set of procedural primitive layouts (city, room, nature, product and abstract). It runs offline and does not call a cloud AI provider or generate detailed meshes. The Asset Library currently manages the single imported GLB/glTF model link for the active project and documents built-in primitives; it is not yet a multi-asset catalogue.

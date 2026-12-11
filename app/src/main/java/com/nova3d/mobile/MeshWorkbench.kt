@@ -1,0 +1,174 @@
+package com.nova3d.mobile
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlin.math.sqrt
+
+/** Lightweight polygon mesh kernel used by NOVA's offline mesh workbench. */
+data class MeshPoint(val x: Float, val y: Float, val z: Float) {
+    operator fun plus(v: MeshPoint) = MeshPoint(x + v.x, y + v.y, z + v.z)
+    operator fun minus(v: MeshPoint) = MeshPoint(x - v.x, y - v.y, z - v.z)
+    operator fun times(s: Float) = MeshPoint(x * s, y * s, z * s)
+    fun normalized(): MeshPoint { val n = sqrt(x*x + y*y + z*z).coerceAtLeast(1e-6f); return this * (1f/n) }
+    fun finite() = x.isFinite() && y.isFinite() && z.isFinite()
+}
+data class MeshPolygon(val vertices: List<Int>)
+data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolygon>) {
+    fun validate(): List<String> {
+        val errors = mutableListOf<String>()
+        if (vertices.isEmpty()) errors += "Mesh has no vertices."
+        if (faces.isEmpty()) errors += "Mesh has no faces."
+        if (vertices.any { !it.finite() }) errors += "Mesh contains non-finite coordinates."
+        faces.forEachIndexed { i, f ->
+            if (f.vertices.size < 3) errors += "Face $i has fewer than three corners."
+            if (f.vertices.distinct().size != f.vertices.size) errors += "Face $i repeats a vertex."
+            if (f.vertices.any { it !in vertices.indices }) errors += "Face $i references an invalid vertex."
+        }
+        return errors
+    }
+    fun faceNormal(faceIndex: Int): MeshPoint {
+        val ids = faces.getOrNull(faceIndex)?.vertices ?: return MeshPoint(0f,1f,0f)
+        if (ids.size < 3 || ids.any { it !in vertices.indices }) return MeshPoint(0f,1f,0f)
+        val a = vertices[ids[0]]; val b = vertices[ids[1]]; val c = vertices[ids[2]]
+        val ab = b-a; val ac = c-a
+        return MeshPoint(ab.y*ac.z-ab.z*ac.y, ab.z*ac.x-ab.x*ac.z, ab.x*ac.y-ab.y*ac.x).normalized()
+    }
+    fun extrudeFace(faceIndex: Int, distance: Float): EditableMesh {
+        val face = faces.getOrNull(faceIndex) ?: return this
+        if (face.vertices.size < 3 || face.vertices.any { it !in vertices.indices }) return this
+        val center = face.vertices.map { vertices[it] }.reduce { a,b -> a+b } * (1f/face.vertices.size)
+        val offset = faceNormal(faceIndex) * distance.coerceIn(-5f,5f)
+        val nextVertices = vertices + face.vertices.map { vertices[it] + offset }
+        val base = vertices.size
+        val top = face.vertices.indices.map { base + it }
+        val walls = face.vertices.indices.map { i ->
+            val j = (i+1) % face.vertices.size
+            MeshPolygon(listOf(face.vertices[i], face.vertices[j], top[j], top[i]))
+        }
+        return copy(vertices = nextVertices, faces = faces + walls + MeshPolygon(top))
+    }
+    fun insetFace(faceIndex: Int, amount: Float): EditableMesh {
+        val face = faces.getOrNull(faceIndex) ?: return this
+        if (face.vertices.size < 3 || face.vertices.any { it !in vertices.indices }) return this
+        val center = face.vertices.map { vertices[it] }.reduce { a,b -> a+b } * (1f/face.vertices.size)
+        val t = amount.coerceIn(0.02f,0.48f)
+        val inner = face.vertices.map { id -> vertices[id] * (1f-t) + center*t }
+        val base = vertices.size
+        val innerIds = inner.indices.map { base + it }
+        val ring = face.vertices.indices.map { i ->
+            val j=(i+1)%face.vertices.size
+            MeshPolygon(listOf(face.vertices[i],face.vertices[j],innerIds[j],innerIds[i]))
+        }
+        return copy(vertices = vertices + inner, faces = faces + ring + MeshPolygon(innerIds))
+    }
+    fun subdivideFace(faceIndex: Int): EditableMesh {
+        val face = faces.getOrNull(faceIndex) ?: return this
+        if (face.vertices.size < 3 || face.vertices.any { it !in vertices.indices }) return this
+        val center = face.vertices.map { vertices[it] }.reduce { a,b -> a+b } * (1f/face.vertices.size)
+        val centerId = vertices.size
+        val triangles = face.vertices.indices.map { i ->
+            MeshPolygon(listOf(face.vertices[i], face.vertices[(i+1)%face.vertices.size], centerId))
+        }
+        val nextFaces = faces.toMutableList().also { it.removeAt(faceIndex); it.addAll(faceIndex, triangles) }
+        return copy(vertices = vertices + center, faces = nextFaces)
+    }
+    fun smooth(iterations: Int = 1, strength: Float = 0.25f): EditableMesh {
+        var current = this
+        repeat(iterations.coerceIn(1,8)) {
+            val neighbours = current.vertices.indices.map { mutableSetOf<Int>() }.toMutableList()
+            current.faces.forEach { f -> f.vertices.forEachIndexed { i, id ->
+                val next=f.vertices[(i+1)%f.vertices.size]
+                if(id in neighbours.indices && next in neighbours.indices) { neighbours[id].add(next); neighbours[next].add(id) }
+            } }
+            val nextVertices = current.vertices.mapIndexed { i, point ->
+                val ids=neighbours[i]
+                if(ids.isEmpty()) point else {
+                    val average=ids.map { current.vertices[it] }.reduce { a,b -> a+b } * (1f/ids.size)
+                    point*(1f-strength.coerceIn(0f,0.5f))+average*strength.coerceIn(0f,0.5f)
+                }
+            }
+            current=current.copy(vertices=nextVertices)
+        }
+        return current
+    }
+    fun toObj(): String = buildString {
+        append("# NOVA 3D editable polygon mesh\n")
+        vertices.forEach { append("v ${it.x} ${it.y} ${it.z}\n") }
+        faces.forEach { face -> append("f"); face.vertices.forEach { append(" ${it+1}") }; append("\n") }
+    }
+    companion object {
+        fun cube(): EditableMesh = EditableMesh(
+            listOf(MeshPoint(-.5f,-.5f,-.5f),MeshPoint(.5f,-.5f,-.5f),MeshPoint(.5f,.5f,-.5f),MeshPoint(-.5f,.5f,-.5f),
+                MeshPoint(-.5f,-.5f,.5f),MeshPoint(.5f,-.5f,.5f),MeshPoint(.5f,.5f,.5f),MeshPoint(-.5f,.5f,.5f)),
+            listOf(MeshPolygon(listOf(0,3,2,1)),MeshPolygon(listOf(4,5,6,7)),MeshPolygon(listOf(0,1,5,4)),
+                MeshPolygon(listOf(3,7,6,2)),MeshPolygon(listOf(0,4,7,3)),MeshPolygon(listOf(1,2,6,5)))
+        )
+    }
+}
+
+@Composable
+fun MeshWorkbenchScreen() {
+    var mesh by remember { mutableStateOf(EditableMesh.cube()) }
+    var selectedFace by remember { mutableIntStateOf(1) }
+    var distance by remember { mutableFloatStateOf(0.25f) }
+    var inset by remember { mutableFloatStateOf(0.18f) }
+    var message by remember { mutableStateOf("Cube mesh loaded • select a face and apply an operation.") }
+    var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
+    fun apply(next: EditableMesh, label: String) {
+        val errors=next.validate()
+        if(errors.isNotEmpty()) { message="Operation blocked: ${errors.first()}"; return }
+        undo=(undo+mesh).takeLast(20); mesh=next
+        selectedFace=(next.faces.size-1).coerceAtLeast(0)
+        message="$label complete • topology validated."
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text("NOVA MESH LAB", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.secondary)
+        Text("Polygon modelling workbench", style=MaterialTheme.typography.headlineSmall)
+        Text("Offline mesh kernel • non-destructive history • topology checks", style=MaterialTheme.typography.bodySmall)
+        Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text("MESH STATISTICS", style=MaterialTheme.typography.labelMedium)
+            Text("Vertices: ${mesh.vertices.size}    Faces: ${mesh.faces.size}")
+            Text("Selected face: ${selectedFace+1} / ${mesh.faces.size}")
+            Text("Topology: ${if(mesh.validate().isEmpty()) "Valid" else "Needs repair"}")
+            Text(message, style=MaterialTheme.typography.bodySmall)
+        } }
+        Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("FACE SELECTION", style=MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick={ selectedFace=(selectedFace-1).coerceAtLeast(0) }, enabled=selectedFace>0) { Text("Previous") }
+                OutlinedButton(onClick={ selectedFace=(selectedFace+1).coerceAtMost(mesh.faces.lastIndex) }, enabled=selectedFace<mesh.faces.lastIndex) { Text("Next") }
+            }
+            Text("Corners: ${mesh.faces.getOrNull(selectedFace)?.vertices?.size ?: 0}")
+            Text("Normal: ${mesh.faceNormal(selectedFace).let { "(${"%.2f".format(it.x)}, ${"%.2f".format(it.y)}, ${"%.2f".format(it.z)})" }}")
+        } }
+        Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("EXTRUDE FACE", style=MaterialTheme.typography.titleMedium)
+            Text("Distance: ${"%.2f".format(distance)}")
+            Slider(value=distance,onValueChange={distance=it},valueRange=-2f..2f)
+            Button(onClick={apply(mesh.extrudeFace(selectedFace,distance),"Extrude")},modifier=Modifier.fillMaxWidth()) { Text("Extrude selected face") }
+        } }
+        Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("INSET / BEVEL RING", style=MaterialTheme.typography.titleMedium)
+            Text("Inset amount: ${"%.2f".format(inset)}")
+            Slider(value=inset,onValueChange={inset=it},valueRange=.02f..0.48f)
+            Button(onClick={apply(mesh.insetFace(selectedFace,inset),"Inset")},modifier=Modifier.fillMaxWidth()) { Text("Inset selected face") }
+            OutlinedButton(onClick={apply(mesh.subdivideFace(selectedFace),"Subdivide")},modifier=Modifier.fillMaxWidth()) { Text("Subdivide selected face") }
+        } }
+        Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("MESH REFINEMENT", style=MaterialTheme.typography.titleMedium)
+            Button(onClick={apply(mesh.smooth(1,.2f),"Smooth"),modifier=Modifier.fillMaxWidth()) { Text("Smooth vertices") }
+            OutlinedButton(onClick={if(undo.isNotEmpty()){mesh=undo.last();undo=undo.dropLast(1);selectedFace=selectedFace.coerceAtMost(mesh.faces.lastIndex);message="Undo restored previous mesh."}},enabled=undo.isNotEmpty(),modifier=Modifier.fillMaxWidth()) { Text("Undo mesh operation") }
+            OutlinedButton(onClick={mesh=EditableMesh.cube();selectedFace=1;undo=emptyList();message="Reset to clean cube mesh."},modifier=Modifier.fillMaxWidth()) { Text("Reset mesh") }
+        } }
+        Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text("OBJ PREVIEW", style=MaterialTheme.typography.titleMedium)
+            Text("OBJ text generated: ${mesh.toObj().lineSequence().count()} lines", style=MaterialTheme.typography.bodySmall)
+            Text("This workbench currently edits its own polygon mesh. It is not yet connected to the Filament viewport or imported GLB node hierarchy.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.secondary)
+        } }
+    }
+}

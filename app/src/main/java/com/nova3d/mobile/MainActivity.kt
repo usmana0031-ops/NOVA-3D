@@ -615,6 +615,7 @@ private fun Nova3DApp() {
                         "Studio" to Icons.Default.ViewInAr,
                         "Projects" to Icons.Default.FolderOpen,
                         "Assets" to Icons.Default.Category,
+                        "Mesh Lab" to Icons.Default.Build,
                         "Director" to Icons.Default.AutoAwesome
                     ).forEach { (name, icon) ->
                         NavigationBarItem(
@@ -708,6 +709,7 @@ private fun Nova3DApp() {
                             }
                         })
                     "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; projectPrefs.edit().remove("model_uri").apply() })
+                    "Mesh Lab" -> MeshWorkbenchScreen()
                     else -> DirectorScreen(onGenerate = { prompt -> directorPrompt = prompt; directorRequestId++; selected = "Studio" })
                 }
             }
