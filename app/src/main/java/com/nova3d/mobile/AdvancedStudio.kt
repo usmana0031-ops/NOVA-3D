@@ -664,7 +664,7 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
 }
 
 @Composable
-internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>, onPreviewInFilament: (ByteArray) -> Unit = {}) {
+internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>, onPreviewInFilament: (ByteArray) -> Unit = {}, onGenerateScene: (String) -> Unit = {}) {
     var active by remember { mutableStateOf("UV / Texture") }
     Column(Modifier.fillMaxSize()) {
         val tabs = listOf("UV / Texture","Rigging","Render","AI Provider")
@@ -676,7 +676,7 @@ internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>, onPreviewInFilam
         when(active) {
             "UV / Texture" -> UvTextureStudioScreen()
             "Rigging" -> AdvancedRiggingScreen(onPreviewInFilament)
-            "AI Provider" -> NovaAiProviderSettingsScreen()
+            "AI Provider" -> NovaAiProviderSettingsScreen(onGenerateScene)
             else -> NovaRenderStudioScreen(objects)
         }
     }
