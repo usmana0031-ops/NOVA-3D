@@ -1564,7 +1564,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        listOf("Transform", "Timeline", "Lighting", "Hierarchy", "Files").forEach { panel ->
+        listOf("Transform", "Material", "Timeline", "Lighting", "Objects", "Files").forEach { panel ->
             val active = workspacePanel == panel
             Surface(
                 onClick = { workspacePanel = panel },
@@ -1717,6 +1717,48 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         }
     }
     }
+    if (workspacePanel == "Material") {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("MATERIAL EDITOR", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                if (selectedObject != null) {
+                    Text("${selectedObject.name}  •  applies to ${selectedObjectIds.size.coerceAtLeast(1)} selected object(s)", color = Color.White, fontSize = 11.sp)
+                    Text("BASE COLOR", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        NovaMaterialPalette.forEach { hex ->
+                            Surface(
+                                onClick = { updateSelectedMany { it.copy(colorHex = hex) } },
+                                color = novaColor(hex),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.size(27.dp),
+                                border = if (selectedObject.colorHex.equals(hex, ignoreCase = true)) androidx.compose.foundation.BorderStroke(2.dp, Color.White) else null
+                            ) {}
+                        }
+                    }
+                    Text(selectedObject.colorHex.uppercase(), color = Muted, fontSize = 9.sp)
+                    Text("PBR PRESETS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf("Metal", "Plastic", "Matte", "Ceramic", "Rubber", "Glossy").forEach { preset ->
+                            OutlinedButton(
+                                onClick = { updateSelectedMany { applyMaterialPreset(it, preset) } },
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                            ) { Text(preset, fontSize = 9.sp, color = Cyan) }
+                        }
+                    }
+                    AxisSlider("Metallic", selectedObject.metallic, 0f, 1f) { value ->
+                        val delta = value - selectedObject.metallic
+                        updateSelectedMany { it.copy(metallic = (it.metallic + delta).coerceIn(0f, 1f)) }
+                    }
+                    AxisSlider("Roughness", selectedObject.roughness, 0.04f, 1f) { value ->
+                        val delta = value - selectedObject.roughness
+                        updateSelectedMany { it.copy(roughness = (it.roughness + delta).coerceIn(0.04f, 1f)) }
+                    }
+                } else {
+                    Text("Select an object in the viewport or Objects panel to edit its material.", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
     if (workspacePanel == "Transform") {
     Spacer(Modifier.height(8.dp))
     Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1730,36 +1772,6 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             }
             if (selectedObject != null) {
                 Text("Editing ${selectedObjectIds.size} selected object(s) • ${selectedObject.name} is the reference", color = Color.White, fontSize = 11.sp)
-                Text("MATERIAL COLOR", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    NovaMaterialPalette.forEach { hex ->
-                        Surface(
-                            onClick = { updateSelectedMany { it.copy(colorHex = hex) } },
-                            color = novaColor(hex),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.size(27.dp),
-                            border = if (selectedObject.colorHex.equals(hex, ignoreCase = true)) androidx.compose.foundation.BorderStroke(2.dp, Color.White) else null
-                        ) {}
-                    }
-                }
-                Text(selectedObject.colorHex.uppercase() + "  •  applies to selected objects", color = Muted, fontSize = 9.sp)
-                Text("PBR MATERIAL PRESETS", color = Muted, fontSize = 9.sp, letterSpacing = 1.sp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("Metal", "Plastic", "Matte", "Ceramic", "Rubber", "Glossy").forEach { preset ->
-                        OutlinedButton(
-                            onClick = { updateSelectedMany { applyMaterialPreset(it, preset) } },
-                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
-                        ) { Text(preset, fontSize = 9.sp, color = Cyan) }
-                    }
-                }
-                AxisSlider("Metal", selectedObject.metallic, 0f, 1f) { value ->
-                    val delta = value - selectedObject.metallic
-                    updateSelectedMany { it.copy(metallic = (it.metallic + delta).coerceIn(0f, 1f)) }
-                }
-                AxisSlider("Rough", selectedObject.roughness, 0.04f, 1f) { value ->
-                    val delta = value - selectedObject.roughness
-                    updateSelectedMany { it.copy(roughness = (it.roughness + delta).coerceIn(0.04f, 1f)) }
-                }
                 when (tool) {
                     "Move" -> {
                         AxisSlider("X", selectedObject.x, -3f, 3f) { v -> val d=v-selectedObject.x; updateSelectedMany { it.copy(x=(it.x+d).coerceIn(-3f,3f)) } }
@@ -1907,7 +1919,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         Text("Export Project File (.nova3d.json)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
     }
-    if (workspacePanel == "Hierarchy") {
+    if (workspacePanel == "Objects") {
     Spacer(Modifier.height(10.dp))
     if (importedModelRoot != null && importedModelRoot!!.nodes.isNotEmpty()) {
         Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
