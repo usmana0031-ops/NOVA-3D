@@ -224,8 +224,29 @@ internal data class NovaRigDocument(val bones:List<NovaBone>,val weights:Map<Int
     }
     fun toJson():String=JSONObject().put("format","nova-rig").put("version",1)
         .put("bones",JSONArray().apply{bones.forEach{put(JSONObject().put("id",it.id).put("name",it.name).put("parent",it.parentId).put("x",it.x).put("y",it.y).put("z",it.z).put("rotation",it.rotation))}})
-        .put("weights",JSONObject().apply{weights.forEach{(vertex,list)->put(vertex.toString(),JSONArray().apply{list.forEach{put(JSONObject().put("bone",it.boneId).put("weight",it.weight))}})}}).toString(2)
+        .put("weights",JSONObject().apply{weights.keys.sorted().forEach{vertex->put(vertex.toString(),JSONArray().apply{normalizedWeights(vertex).forEach{put(JSONObject().put("bone",it.boneId).put("weight",it.weight))}})}}).toString(2)
     companion object {
+        fun fromJson(raw:String):NovaRigDocument {
+            val root=JSONObject(raw)
+            require(root.optString("format")=="nova-rig") { "File is not a NOVA rig document." }
+            val boneArray=root.optJSONArray("bones") ?: error("Rig has no bone list.")
+            val bones=(0 until boneArray.length()).map { i ->
+                val b=boneArray.getJSONObject(i)
+                NovaBone(b.getString("id"),b.getString("name"),b.optString("parent").takeIf{it!="null"&&it.isNotBlank()},b.optDouble("x").toFloat(),b.optDouble("y").toFloat(),b.optDouble("z").toFloat(),b.optDouble("rotation",0.0).toFloat())
+            }
+            val weightObject=root.optJSONObject("weights") ?: JSONObject()
+            val weights=mutableMapOf<Int,List<NovaInfluence>>()
+            val keys=weightObject.keys()
+            while(keys.hasNext()) {
+                val key=keys.next()
+                val vertex=key.toIntOrNull() ?: continue
+                val values=weightObject.optJSONArray(key) ?: continue
+                weights[vertex]=(0 until values.length()).mapNotNull { index ->
+                    values.optJSONObject(index)?.let { NovaInfluence(it.getString("bone"),it.getDouble("weight").toFloat()) }
+                }
+            }
+            return NovaRigDocument(bones,weights).also { require(it.validate().isEmpty()) { it.validate().joinToString() } }
+        }
         fun humanoid():NovaRigDocument {
             val ids=listOf("root","spine","head","arm_l","arm_r","leg_l","leg_r")
             val bones=listOf(
@@ -266,10 +287,14 @@ fun AdvancedRiggingScreen() {
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri:Uri? ->
         if(uri!=null) runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(pending.toByteArray())}?:error("Cannot open rig destination.")}.onSuccess{status="Rig JSON exported."}.onFailure{status="Rig export failed: ${it.message}"}
     }
+    val openRig=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
+        if(uri!=null) runCatching{context.contentResolver.openInputStream(uri)?.use{NovaRigDocument.fromJson(String(it.readBytes(),Charsets.UTF_8))}?:error("Cannot read rig file.")}.onSuccess{rig=it;selected=it.bones.first().id;status="Rig document imported and validated."}.onFailure{status="Rig import failed: ${it.message}"}
+    }
     val bone=rig.bones.firstOrNull{it.id==selected}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text("NOVA ADVANCED RIGGING",style=MaterialTheme.typography.titleLarge)
-        Text("Bone hierarchy • pose transforms • normalized vertex influence data • offline rig export",style=MaterialTheme.typography.bodySmall)
+        Text("Bone hierarchy • pose transforms • normalized vertex influence data • offline rig import/export",style=MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick={openRig.launch(arrayOf("application/json","text/*"))},modifier=Modifier.fillMaxWidth()) { Text("Import existing rig JSON") }
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("SKELETON HIERARCHY",style=MaterialTheme.typography.titleMedium)
             rig.bones.forEach { b ->
