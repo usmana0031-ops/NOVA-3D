@@ -28,6 +28,8 @@ import io.github.sceneview.SceneView
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelInstance
 import io.github.sceneview.rememberModelLoader
+import io.github.sceneview.rememberMaterialLoader
+import io.github.sceneview.rememberOnGestureListener
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
 import io.github.sceneview.math.Scale
@@ -213,13 +215,35 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF111827))) {
         val engine = rememberEngine()
         val engineModelLoader = rememberModelLoader(engine)
+        val materialLoader = rememberMaterialLoader(engine)
+        val selectedMaterial = remember(engine, materialLoader) {
+            materialLoader.createColorInstance(Cyan, metallic = 0f, roughness = 0.35f)
+        }
         val location = modelUri ?: "models/nova_starter.gltf"
         key(location) {
             val instance = rememberModelInstance(engineModelLoader, location)
             val nodePosition = remember(x, y, z) { Position(x, y, z) }
             val nodeRotation = remember(rx, ry, rz) { Rotation(rx, ry, rz) }
             val nodeScale = remember(uniformScale) { Scale(uniformScale) }
-            SceneView(modifier = Modifier.fillMaxSize(), engine = engine, modelLoader = engineModelLoader) {
+            SceneView(
+                modifier = Modifier.fillMaxSize(),
+                engine = engine,
+                modelLoader = engineModelLoader,
+                materialLoader = materialLoader,
+                onGestureListener = rememberOnGestureListener(
+                    onSingleTapConfirmed = { _, node ->
+                        val tappedId = node?.name
+                        val match = objects.firstOrNull { it.id == tappedId }
+                        if (match != null) {
+                            selectedObjectIds = setOf(match.id)
+                            selectedObjectId = match.id
+                        } else if (node == null) {
+                            selectedObjectIds = emptySet()
+                            selectedObjectId = null
+                        }
+                    }
+                )
+            ) {
                 instance?.let {
                     ModelNode(
                         modelInstance = it,
@@ -230,12 +254,25 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     )
                 }
                 objects.forEach { obj ->
-                    key(obj.id) {
+                    val isSelected = obj.id in selectedObjectIds
+                    key(obj.id, isSelected) {
                         val p = Position(obj.x, obj.y, obj.z)
                         val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
                         val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
-                        if (obj.type == "sphere") SphereNode(position = p, rotation = r, scale = sc)
-                        else CubeNode(position = p, rotation = r, scale = sc)
+                        val material = if (isSelected) selectedMaterial else null
+                        if (obj.type == "sphere") {
+                            SphereNode(
+                                position = p, rotation = r, scale = sc,
+                                materialInstance = material,
+                                apply = { name = obj.id }
+                            )
+                        } else {
+                            CubeNode(
+                                position = p, rotation = r, scale = sc,
+                                materialInstance = material,
+                                apply = { name = obj.id }
+                            )
+                        }
                     }
                 }
             }
@@ -248,7 +285,12 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             }
         }
         Surface(Modifier.align(Alignment.TopStart).padding(10.dp), color = Color(0xAA090B13), shape = RoundedCornerShape(8.dp)) {
-            Text("LIVE VIEWPORT", Modifier.padding(horizontal = 9.dp, vertical = 6.dp), color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                Text("LIVE VIEWPORT • TAP TO SELECT", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                selectedObject?.let {
+                    Text("ACTIVE: ${it.name}", color = Color.White, fontSize = 9.sp)
+                }
+            }
         }
     }
 
