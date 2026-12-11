@@ -861,15 +861,7 @@ private fun Nova3DApp() {
                     "Mesh Lab" -> MeshWorkbenchScreen(onPreviewInFilament = { bytes -> savePreviewAsset(bytes, "mesh-workbench") })
                     "Advanced" -> AdvancedToolsScreen(
                         loadSceneObjects(projectPrefs.getString("objects_json", null)),
-                        onPreviewInFilament = { bytes ->
-                            previewScope.launch {
-                                val previewFile = withContext(Dispatchers.IO) {
-                                    java.io.File(context.cacheDir, "nova_rig_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
-                                }
-                                rigPreviewUri = Uri.fromFile(previewFile).toString()
-                                selected = "Studio"
-                            }
-                        },
+                        onPreviewInFilament = { bytes -> savePreviewAsset(bytes, "rig-preview") },
                         onGenerateScene = { prompt ->
                             directorPrompt = prompt.take(240)
                             directorRequestId++
