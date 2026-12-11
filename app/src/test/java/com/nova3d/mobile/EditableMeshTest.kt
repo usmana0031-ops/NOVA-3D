@@ -17,6 +17,26 @@ class EditableMeshTest {
         assertTrue("Every edge in a closed cube-derived mesh must be used twice: $edgeUse",
             edgeUse.values.all { it == 2 })
     }
+    @Test fun directorBuildsEditableCharacterSceneOffline() {
+        val scene = generateDirectorScene("Create a red robot character")
+        assertTrue(scene.size >= 10)
+        assertTrue(scene.any { it.name == "Character Head" && it.type == "sphere" })
+        assertTrue(scene.any { it.name == "Character Torso" && it.type == "cube" })
+        assertTrue(scene.all { it.id.isNotBlank() && it.scaleX > 0f && it.scaleY > 0f && it.scaleZ > 0f })
+    }
+    @Test fun directorBuildsSpaceAndVehicleScenes() {
+        val space = generateDirectorScene("Create a solar system planet display")
+        val vehicle = generateDirectorScene("Create a blue race car")
+        assertTrue(space.any { it.name == "Hero Planet" })
+        assertTrue(space.any { it.name.startsWith("Orbit Moon") })
+        assertTrue(vehicle.any { it.name == "Vehicle Chassis" })
+        assertTrue(vehicle.count { it.name.contains("Wheel") } >= 4)
+    }
+    @Test fun directorBuildsHouseScene() {
+        val house = generateDirectorScene("Create a small house")
+        assertTrue(house.any { it.name == "Roof" && it.type == "cone" })
+        assertTrue(house.any { it.name == "Front Door" })
+    }
     @Test fun polygonHitTestSelectsOnlyPointsInsideFace() {
         val square = listOf(
             androidx.compose.ui.geometry.Offset(10f, 10f),
