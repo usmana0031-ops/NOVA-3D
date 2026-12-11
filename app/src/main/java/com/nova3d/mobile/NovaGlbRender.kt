@@ -1,5 +1,7 @@
 package com.nova3d.mobile
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -12,7 +14,11 @@ internal data class NovaRenderTriangle(
     val c: Triple<Float,Float,Float>,
     val colorHex: String = "#56D9E8",
     val metallic: Float = 0.08f,
-    val roughness: Float = 0.62f
+    val roughness: Float = 0.62f,
+    val uvA: Pair<Float,Float>? = null,
+    val uvB: Pair<Float,Float>? = null,
+    val uvC: Pair<Float,Float>? = null,
+    val texture: Bitmap? = null
 )
 
 private data class RenderGlb(val json: JSONObject, val binary: ByteArray)
@@ -95,6 +101,27 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
             val at=start+i*bytesPer
             when(component){5121->data.get(at).toInt() and 0xff;5123->data.getShort(at).toInt() and 0xffff;else->data.getInt(at)}
         }.also { require(it.all { id -> id in 0 until vertexCount }) { "Mesh index is outside the POSITION accessor." } }
+    }
+    val decodedTextures=mutableMapOf<Int,Bitmap?>()
+    fun textureFor(primitive:JSONObject):Bitmap? {
+        val materialIndex=primitive.optInt("material",-1)
+        val material=materials.optJSONObject(materialIndex) ?: return null
+        val textureIndex=material.optJSONObject("pbrMetallicRoughness")?.optJSONObject("baseColorTexture")?.optInt("index",-1) ?: -1
+        if(textureIndex<0) return null
+        return decodedTextures.getOrPut(textureIndex) {
+            val textures=json.optJSONArray("textures") ?: return@getOrPut null
+            val images=json.optJSONArray("images") ?: return@getOrPut null
+            val texture=textures.optJSONObject(textureIndex) ?: return@getOrPut null
+            val imageIndex=texture.optInt("source",-1)
+            val image=images.optJSONObject(imageIndex) ?: return@getOrPut null
+            val viewIndex=image.optInt("bufferView",-1)
+            if(viewIndex !in 0 until views.length()) return@getOrPut null
+            val view=views.getJSONObject(viewIndex)
+            if(view.optInt("buffer",0)!=0) return@getOrPut null
+            val offset=view.optInt("byteOffset",0);val length=view.optInt("byteLength",0)
+            if(offset<0 || length<=0 || offset.toLong()+length>binary.size) return@getOrPut null
+            BitmapFactory.decodeByteArray(binary,offset,length)
+        }
     }
     fun colorFor(primitive:JSONObject):Triple<String,Float,Float> {
         val material=materials.optJSONObject(primitive.optInt("material",-1)) ?: return Triple("#56D9E8",.08f,.62f)
@@ -271,15 +298,16 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
             val ids=if(primitive.has("indices")) readIndices(primitive.getInt("indices"),positions.size) else positions.indices.toList()
             require(ids.size%3==0) { "Triangle primitive index count must be divisible by three." }
             val (color,metal,rough)=colorFor(primitive)
+            val texture=textureFor(primitive)
+            val uvIndex=attributes.optInt("TEXCOORD_0",-1)
+            val uvRows=if(texture!=null && uvIndex>=0) readVectorAccessor(uvIndex,"VEC2",2,setOf(5126)).second else null
+            if(uvRows!=null) require(uvRows.size==positions.size) { "Texture coordinate count does not match POSITION." }
             instances.forEach { nodeIndex ->
                 val renderedPositions=if(nodeIndex>=0) skinPositions(positions,primitive,nodeIndex) else positions
                 for(i in ids.indices step 3) {
-                    triangles += NovaRenderTriangle(
-                        renderedPositions[ids[i]],
-                        renderedPositions[ids[i+1]],
-                        renderedPositions[ids[i+2]],
-                        color,metal,rough
-                    )
+                    val ia=ids[i];val ib=ids[i+1];val ic=ids[i+2]
+                    fun uv(id:Int):Pair<Float,Float>?=uvRows?.get(id)?.let{it[0] to it[1]}
+                    triangles += NovaRenderTriangle(renderedPositions[ia],renderedPositions[ib],renderedPositions[ic],color,metal,rough,uv(ia),uv(ib),uv(ic),texture)
                 }
             }
         }
