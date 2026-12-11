@@ -885,6 +885,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     var autoSaveStatus by remember { mutableStateOf("Auto-save ready") }
     var objects by remember { mutableStateOf(loadSceneObjects(prefs.getString("objects_json", null))) }
     var animationFrames by remember { mutableStateOf(loadAnimationKeyframes(prefs.getString("animation_json", null))) }
+    var cameraKeyframes by remember { mutableStateOf(loadCameraKeyframes(prefs.getString("camera_animation_json", null))) }
     var animationEasing by remember { mutableStateOf(prefs.getString("animation_easing", "Linear") ?: "Linear") }
     var timelineFrame by remember { mutableIntStateOf(0) }
     var animationPlaying by remember { mutableStateOf(false) }
@@ -944,7 +945,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
 
     var importedNodeEditsJson by remember { mutableStateOf(prefs.getString("imported_node_edits", "[]") ?: "[]") }
     // Debounced auto-save: persist the current scene and project snapshot after edits settle.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, cameraEyeX, cameraEyeY, cameraEyeZ, savedCameraEyeX, savedCameraEyeY, savedCameraEyeZ, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing, importedNodeEditsJson) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, cameraEyeX, cameraEyeY, cameraEyeZ, savedCameraEyeX, savedCameraEyeY, savedCameraEyeZ, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing, cameraKeyframes, importedNodeEditsJson) {
         autoSaveStatus = "Unsaved changes…"
         delay(800)
         val objectsJson = saveSceneObjects(objects)
@@ -960,6 +961,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
             .putString("objects_json", objectsJson)
             .putString("animation_json", saveAnimationKeyframes(animationFrames))
             .putString("animation_easing", animationEasing)
+            .putString("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
             .putString("imported_node_edits", importedNodeEditsJson)
             .apply()
         val snapshot = JSONObject().apply {
@@ -974,6 +976,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
             put("objects_json", objectsJson)
             put("animation_json", saveAnimationKeyframes(animationFrames))
             put("animation_easing", animationEasing)
+            put("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
             put("imported_node_edits", importedNodeEditsJson)
         }.toString()
         onSaveProject(snapshot)
@@ -1040,6 +1043,16 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
             if (keys.isEmpty()) obj else interpolateKeyframes(obj, keys, frame, animationEasing)
         }
     }
+    fun applyCameraAnimationFrame(frame: Int) {
+        val pose = interpolateCameraKeyframes(cameraKeyframes, frame, animationEasing) ?: return
+        cameraEyeX = pose.first; cameraEyeY = pose.second; cameraEyeZ = pose.third
+        cameraPresetVersion++
+    }
+    fun addCameraKeyframe() {
+        val key = NovaCameraKeyframe(timelineFrame, cameraEyeX, cameraEyeY, cameraEyeZ)
+        cameraKeyframes = (cameraKeyframes.filterNot { it.frame == timelineFrame } + key).sortedBy { it.frame }
+        animationStatus = "Camera view saved at frame $timelineFrame."
+    }
     fun addAnimationKeyframe() {
         val targets = expandedSelection()
         if (targets.isEmpty()) {
@@ -1065,6 +1078,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 } else {
                     timelineFrame = (timelineFrame + 1).coerceAtMost(120)
                     applyAnimationFrame(timelineFrame)
+                    applyCameraAnimationFrame(timelineFrame)
                 }
             }
         }
@@ -1093,18 +1107,6 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
         selectedObjectId = if (id in next) id else next.firstOrNull()
     }
 
-    LaunchedEffect(animationPlaying, animationFrames, animationEasing) {
-        while (animationPlaying && timelineFrame < 120) {
-            delay(33)
-            val next = (timelineFrame + 1).coerceAtMost(120)
-            timelineFrame = next
-            applyAnimationFrame(next)
-            if (next >= 120) {
-                animationPlaying = false
-                animationStatus = "Playback complete • frame 120"
-            }
-        }
-    }
 
     Text("PROJECT  /  $projectName", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1522,7 +1524,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("ANIMATION TIMELINE", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    Text("30 FPS • 4s • ${animationFrames.size} keys", color = Muted, fontSize = 9.sp)
+                    Text("30 FPS • 4s • ${animationFrames.size} object + ${cameraKeyframes.size} camera keys", color = Muted, fontSize = 9.sp)
                 }
                 Text("FRAME $timelineFrame / 120", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
@@ -1549,11 +1551,15 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     animationPlaying = false
                     timelineFrame = value.toInt().coerceIn(0, 120)
                     applyAnimationFrame(timelineFrame)
+                    applyCameraAnimationFrame(timelineFrame)
                 },
                 valueRange = 0f..120f,
                 colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Violet)
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                OutlinedButton(onClick = { addCameraKeyframe() }) {
+                    Icon(Icons.Default.Videocam, null, modifier = Modifier.size(15.dp)); Text("Camera", fontSize = 10.sp)
+                }
                 Button(onClick = { addAnimationKeyframe() }, enabled = selectedObjectIds.isNotEmpty(),
                     modifier = Modifier.weight(1.2f), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
                     Icon(Icons.Default.Add, null, modifier = Modifier.size(15.dp)); Text("Keyframe", fontSize = 10.sp)
@@ -1610,7 +1616,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     Text("$objectName • ${keys.size} key(s)", color = Muted, fontSize = 8.sp)
                 }
             }
-            Text("Keyframes animate NOVA-created objects. Imported GLB internals are not animated by this timeline yet.", color = Muted, fontSize = 9.sp)
+            Text("Object and camera keyframes share one timeline. Imported GLB skeleton keyframe editing is not yet supported.", color = Muted, fontSize = 9.sp)
         }
     }
     Spacer(Modifier.height(10.dp))
