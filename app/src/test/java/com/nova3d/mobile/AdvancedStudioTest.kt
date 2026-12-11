@@ -363,4 +363,46 @@ class AdvancedStudioTest {
         assertEquals(kotlin.math.sqrt(.5),arm.y.toDouble(),0.0001)
     }
 
+    private fun replaceGlbJson(glb:ByteArray, json:org.json.JSONObject):ByteArray {
+        val input=java.nio.ByteBuffer.wrap(glb).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        input.position(12)
+        val oldJsonLength=input.int
+        assertEquals(0x4E4F534A,input.int)
+        input.position(input.position()+oldJsonLength)
+        val binaryLength=input.int
+        assertEquals(0x004E4942,input.int)
+        val binary=ByteArray(binaryLength);input.get(binary)
+        val raw=json.toString().toByteArray(Charsets.UTF_8)
+        val jsonChunk=ByteArray((raw.size+3)/4*4){0x20.toByte()}
+        System.arraycopy(raw,0,jsonChunk,0,raw.size)
+        val binChunk=ByteArray((binary.size+3)/4*4)
+        System.arraycopy(binary,0,binChunk,0,binary.size)
+        val total=12+8+jsonChunk.size+8+binChunk.size
+        return java.nio.ByteBuffer.allocate(total).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(0x46546C67).putInt(2).putInt(total)
+            putInt(jsonChunk.size).putInt(0x4E4F534A).put(jsonChunk)
+            putInt(binChunk.size).putInt(0x004E4942).put(binChunk)
+        }.array()
+    }
+
+    @Test fun offlineRendererAppliesJointRotationToWeightedGlbVertices() {
+        val rig=NovaRigDocument(
+            listOf(NovaBone("root","Root",null,0f,0f,0f),NovaBone("joint","Joint","root",0f,0f,0f)),
+            mapOf(0 to listOf(NovaInfluence("joint",1f)),1 to listOf(NovaInfluence("joint",1f)),2 to listOf(NovaInfluence("joint",1f)))
+        )
+        val bound=attachNovaRigToGlb(fixtureRenderGlb(),rig)
+        val json=mergedJson(bound)
+        val skinJointIndex=3
+        val half=kotlin.math.sqrt(0.5)
+        json.getJSONArray("nodes").getJSONObject(skinJointIndex)
+            .put("rotation",org.json.JSONArray().put(0).put(0).put(half).put(half))
+        val posed=replaceGlbJson(bound,json)
+        val triangles=extractGlbRenderTriangles(posed)
+        assertEquals(1,triangles.size)
+        assertEquals(0f,triangles[0].b.first,0.0002f)
+        assertEquals(1f,triangles[0].b.second,0.0002f)
+        assertEquals(-1f,triangles[0].c.first,0.0002f)
+        assertEquals(0f,triangles[0].c.second,0.0002f)
+    }
+
 }
