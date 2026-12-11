@@ -342,4 +342,25 @@ class AdvancedStudioTest {
         assertEquals(2,json.getJSONArray("scenes").getJSONObject(0).getJSONArray("nodes").length())
     }
 
+    @Test fun rigPosePreviewAccumulatesParentAndChildRotations() {
+        val bones=listOf(
+            NovaBone("root","Root",null,0f,0f,90f),
+            NovaBone("child","Child","root",1f,0f,0f),
+            NovaBone("hand","Hand","child",1f,0f,0f)
+        )
+        val pose=evaluateNovaRigPose(bones,emptyList(),0).associateBy{it.id}
+        assertEquals(0f,pose.getValue("child").x,0.0001f)
+        assertEquals(1f,pose.getValue("child").y,0.0001f)
+        assertEquals(0f,pose.getValue("hand").x,0.0001f)
+        assertEquals(2f,pose.getValue("hand").y,0.0001f)
+    }
+
+    @Test fun rigPosePreviewAppliesInterpolatedKeyframes() {
+        val bones=listOf(NovaBone("root","Root",null,0f,0f,0f),NovaBone("arm","Arm","root",1f,0f,0f))
+        val keys=listOf(NovaRigKeyframe("root",0,0f),NovaRigKeyframe("root",10,90f))
+        val arm=evaluateNovaRigPose(bones,keys,5).first{it.id=="arm"}
+        assertEquals(kotlin.math.sqrt(.5),arm.x.toDouble(),0.0001)
+        assertEquals(kotlin.math.sqrt(.5),arm.y.toDouble(),0.0001)
+    }
+
 }
