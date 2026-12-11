@@ -8,7 +8,7 @@ import kotlin.math.sin
 internal class NovaCityGenerator {
  fun settingsFromPrompt(prompt:String,requestedCount:Int?=null):NovaWorldSettings {
   val t=prompt.lowercase()
-  val natural=listOf("forest","jungle","mountain","desert","landscape","nature","park").any(t::contains)
+  val natural=listOf("forest","jungle","mountain","desert","landscape","nature").any(t::contains) || ("park" in t && !listOf("city","shehar","shahar","town").any(t::contains))
   val size=when { listOf("huge","massive","very large","bohat bari","bara shehar").any(t::contains)->5
    listOf("large","big","bara","bari").any(t::contains)->4
    listOf("small","mini","choti","chota").any(t::contains)->2; else->3 }
