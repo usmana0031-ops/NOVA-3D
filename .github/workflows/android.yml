@@ -2,7 +2,7 @@ name: Android Build
 
 on:
   push:
-    branches: [ "main", "develop", "final-completion-batch" ]
+    branches: [ "main", "develop", "final-completion-batch", "combined-audit-completion" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
