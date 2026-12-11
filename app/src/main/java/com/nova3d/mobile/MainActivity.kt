@@ -127,6 +127,109 @@ private fun saveAnimationKeyframes(keys: List<NovaKeyframe>): String = JSONArray
     }) }
 }.toString()
 
+
+private data class NovaObjMesh(val vertices: List<Triple<Float, Float, Float>>, val faces: List<List<Int>>)
+
+private fun novaPrimitiveMesh(type: String, segments: Int = 24): NovaObjMesh {
+    return when (type) {
+        "sphere" -> {
+            val rings = 12
+            val vertices = buildList {
+                for (ring in 0..rings) {
+                    val phi = Math.PI * ring / rings
+                    for (segment in 0..segments) {
+                        val theta = 2.0 * Math.PI * segment / segments
+                        add(Triple((0.5 * kotlin.math.sin(phi) * kotlin.math.cos(theta)).toFloat(),
+                            (0.5 * kotlin.math.cos(phi)).toFloat(),
+                            (0.5 * kotlin.math.sin(phi) * kotlin.math.sin(theta)).toFloat()))
+                    }
+                }
+            }
+            val faces = buildList {
+                for (ring in 0 until rings) for (segment in 0 until segments) {
+                    val a = ring * (segments + 1) + segment
+                    val b = a + segments + 1
+                    add(listOf(a, b, b + 1)); add(listOf(a, b + 1, a + 1))
+                }
+            }
+            NovaObjMesh(vertices, faces)
+        }
+        "cylinder", "cone" -> {
+            val vertices = buildList {
+                for (segment in 0 until segments) {
+                    val angle = 2.0 * Math.PI * segment / segments
+                    add(Triple((0.5 * kotlin.math.cos(angle)).toFloat(), -0.5f, (0.5 * kotlin.math.sin(angle)).toFloat()))
+                }
+                if (type == "cylinder") {
+                    for (segment in 0 until segments) {
+                        val angle = 2.0 * Math.PI * segment / segments
+                        add(Triple((0.5 * kotlin.math.cos(angle)).toFloat(), 0.5f, (0.5 * kotlin.math.sin(angle)).toFloat()))
+                    }
+                } else add(Triple(0f, 0.5f, 0f))
+                add(Triple(0f, -0.5f, 0f))
+                if (type == "cylinder") add(Triple(0f, 0.5f, 0f))
+            }
+            val faces = buildList {
+                val topStart = if (type == "cylinder") segments else -1
+                val bottomCenter = if (type == "cylinder") segments * 2 else segments + 1
+                val topCenter = bottomCenter + 1
+                for (i in 0 until segments) {
+                    val next = (i + 1) % segments
+                    add(listOf(i, next, bottomCenter))
+                    if (type == "cylinder") {
+                        add(listOf(topStart + i, topCenter, topStart + next))
+                        add(listOf(i, topStart + i, topStart + next, next))
+                    } else add(listOf(i, segments, next))
+                }
+            }
+            NovaObjMesh(vertices, faces)
+        }
+        else -> NovaObjMesh(
+            listOf(
+                Triple(-0.5f,-0.5f,-0.5f), Triple(0.5f,-0.5f,-0.5f),
+                Triple(0.5f,0.5f,-0.5f), Triple(-0.5f,0.5f,-0.5f),
+                Triple(-0.5f,-0.5f,0.5f), Triple(0.5f,-0.5f,0.5f),
+                Triple(0.5f,0.5f,0.5f), Triple(-0.5f,0.5f,0.5f)
+            ),
+            listOf(listOf(0,3,2,1), listOf(4,5,6,7), listOf(0,1,5,4),
+                listOf(3,7,6,2), listOf(0,4,7,3), listOf(1,2,6,5))
+        )
+    }
+}
+
+private fun exportNovaPrimitivesToObj(objects: List<ScenePrimitive>): String {
+    val out = StringBuilder("# NOVA 3D mesh export\\n# Visible NOVA primitive objects only\\n")
+    var vertexOffset = 1
+    objects.filter { it.visible }.forEach { obj ->
+        val mesh = novaPrimitiveMesh(obj.type)
+        out.append("\\no ").append(obj.name.replace(Regex("[^A-Za-z0-9_-]"), "_")).append('\\n')
+        mesh.vertices.forEach { (vx, vy, vz) ->
+            var px = vx * obj.scale * obj.scaleX
+            var py = vy * obj.scale * obj.scaleY
+            var pz = vz * obj.scale * obj.scaleZ
+            val rx = Math.toRadians(obj.rotationX.toDouble())
+            val ry = Math.toRadians(obj.rotation.toDouble())
+            val rz = Math.toRadians(obj.rotationZ.toDouble())
+            val y1 = py * kotlin.math.cos(rx).toFloat() - pz * kotlin.math.sin(rx).toFloat()
+            val z1 = py * kotlin.math.sin(rx).toFloat() + pz * kotlin.math.cos(rx).toFloat()
+            py = y1; pz = z1
+            val x2 = px * kotlin.math.cos(ry).toFloat() + pz * kotlin.math.sin(ry).toFloat()
+            val z2 = -px * kotlin.math.sin(ry).toFloat() + pz * kotlin.math.cos(ry).toFloat()
+            px = x2; pz = z2
+            val x3 = px * kotlin.math.cos(rz).toFloat() - py * kotlin.math.sin(rz).toFloat()
+            val y3 = px * kotlin.math.sin(rz).toFloat() + py * kotlin.math.cos(rz).toFloat()
+            out.append("v ").append(obj.x + x3).append(' ').append(obj.y + y3).append(' ').append(obj.z + pz).append('\\n')
+        }
+        mesh.faces.forEach { face ->
+            out.append("f")
+            face.forEach { index -> out.append(' ').append(vertexOffset + index) }
+            out.append('\\n')
+        }
+        vertexOffset += mesh.vertices.size
+    }
+    return out.toString()
+}
+
 private data class SceneHistorySnapshot(
     val x: Float, val y: Float, val z: Float,
     val rx: Float, val ry: Float, val rz: Float,
@@ -201,6 +304,18 @@ private fun Nova3DApp() {
     var importWarning by remember { mutableStateOf<String?>(null) }
     var projectIoMessage by remember { mutableStateOf<String?>(null) }
     var pendingProjectExport by remember { mutableStateOf<String?>(null) }
+    var pendingObjExport by remember { mutableStateOf<String?>(null) }
+    val exportObj = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/obj")) { uri: Uri? ->
+        if (uri != null) {
+            val result = runCatching {
+                val output = context.contentResolver.openOutputStream(uri)
+                    ?: error("Android could not open the selected OBJ destination.")
+                output.use { it.write((pendingObjExport ?: error("No mesh data to export.")).toByteArray(Charsets.UTF_8)) }
+            }
+            projectIoMessage = if (result.isSuccess) "OBJ mesh exported. Only visible NOVA primitives are included." else "OBJ export failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+        }
+        pendingObjExport = null
+    }
     val exportProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) {
             val result = runCatching {
@@ -321,6 +436,10 @@ private fun Nova3DApp() {
                                 exportProject.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.nova3d.json")
                             },
                             onImportProject = { importProject.launch(arrayOf("application/json", "text/json")) },
+                            onExportObj = { content ->
+                                pendingObjExport = content
+                                exportObj.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.obj")
+                            },
                             onImport = { importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) })
                     }
                     "Projects" -> ProjectsScreen(projects, activeProjectId,
@@ -367,7 +486,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -1053,6 +1172,18 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(7.dp))
         Text("Import NOVA 3D Project File", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+    Spacer(Modifier.height(6.dp))
+    OutlinedButton(
+        onClick = { onExportObj(exportNovaPrimitivesToObj(objects)) },
+        enabled = objects.any { it.visible },
+        modifier = Modifier.fillMaxWidth().height(44.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet)
+    ) {
+        Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(7.dp))
+        Text("Export Visible 3D Primitives (.OBJ)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
     Spacer(Modifier.height(6.dp))
     OutlinedButton(
