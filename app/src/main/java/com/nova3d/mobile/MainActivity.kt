@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sceneview.SceneView
 import io.github.sceneview.rememberEngine
+import io.github.sceneview.rememberCameraNode
+import io.github.sceneview.rememberCameraManipulator
 import io.github.sceneview.rememberModelInstance
 import io.github.sceneview.rememberModelLoader
 import io.github.sceneview.rememberMaterialLoader
@@ -273,6 +275,8 @@ private fun Nova3DApp() {
             .putFloat("x", 0f).putFloat("y", 0f).putFloat("z", 0f)
             .putFloat("rx", 0f).putFloat("ry", 0f).putFloat("rz", 0f)
             .putFloat("scale", 1f)
+            .putFloat("camera_eye_x", 0f).putFloat("camera_eye_y", 0.4f).putFloat("camera_eye_z", 2.75f)
+            .putFloat("saved_camera_eye_x", 0f).putFloat("saved_camera_eye_y", 0.4f).putFloat("saved_camera_eye_z", 2.75f)
             .putFloat("light_power", 12000f)
             .putBoolean("light_enabled", false)
             .remove("model_uri")
@@ -293,6 +297,12 @@ private fun Nova3DApp() {
                 .putFloat("ry", snapshot.optDouble("ry", 0.0).toFloat())
                 .putFloat("rz", snapshot.optDouble("rz", 0.0).toFloat())
                 .putFloat("scale", snapshot.optDouble("scale", 1.0).toFloat())
+                .putFloat("camera_eye_x", snapshot.optDouble("camera_eye_x", 0.0).toFloat())
+                .putFloat("camera_eye_y", snapshot.optDouble("camera_eye_y", 0.4).toFloat())
+                .putFloat("camera_eye_z", snapshot.optDouble("camera_eye_z", 2.75).toFloat())
+                .putFloat("saved_camera_eye_x", snapshot.optDouble("saved_camera_eye_x", 0.0).toFloat())
+                .putFloat("saved_camera_eye_y", snapshot.optDouble("saved_camera_eye_y", 0.4).toFloat())
+                .putFloat("saved_camera_eye_z", snapshot.optDouble("saved_camera_eye_z", 2.75).toFloat())
                 .putFloat("light_power", snapshot.optDouble("light_power", 12000.0).toFloat().coerceIn(1000f, 50000f))
                 .putBoolean("light_enabled", snapshot.optBoolean("light_enabled", false))
                 .putString("model_uri", uri)
@@ -497,6 +507,29 @@ private fun Nova3DApp() {
 @Composable
 private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
+    // Camera orbit home pose and user-saved view are stored per project.
+    var cameraEyeX by remember { mutableFloatStateOf(prefs.getFloat("camera_eye_x", 0f)) }
+    var cameraEyeY by remember { mutableFloatStateOf(prefs.getFloat("camera_eye_y", 0.4f)) }
+    var cameraEyeZ by remember { mutableFloatStateOf(prefs.getFloat("camera_eye_z", 2.75f)) }
+    var savedCameraEyeX by remember { mutableFloatStateOf(prefs.getFloat("saved_camera_eye_x", 0f)) }
+    var savedCameraEyeY by remember { mutableFloatStateOf(prefs.getFloat("saved_camera_eye_y", 0.4f)) }
+    var savedCameraEyeZ by remember { mutableFloatStateOf(prefs.getFloat("saved_camera_eye_z", 2.75f)) }
+    var cameraPresetVersion by remember { mutableIntStateOf(0) }
+    fun applyCameraPreset(preset: String) {
+        val eye = when (preset) {
+            "Front" -> Triple(0f, 0f, 3.5f)
+            "Back" -> Triple(0f, 0f, -3.5f)
+            "Left" -> Triple(-3.5f, 0f, 0f)
+            "Right" -> Triple(3.5f, 0f, 0f)
+            "Top" -> Triple(0f, 3.5f, 0.001f)
+            "Iso" -> Triple(3f, 2.4f, 3f)
+            else -> Triple(0f, 0.4f, 2.75f)
+        }
+        cameraEyeX = eye.first; cameraEyeY = eye.second; cameraEyeZ = eye.third
+        cameraPresetVersion++
+        prefs.edit().putFloat("camera_eye_x", cameraEyeX)
+            .putFloat("camera_eye_y", cameraEyeY).putFloat("camera_eye_z", cameraEyeZ).apply()
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     var x by remember { mutableFloatStateOf(prefs.getFloat("x", 0f)) }
@@ -570,7 +603,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
     }
 
     // Debounced auto-save: persist the current scene and project snapshot after edits settle.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, cameraEyeX, cameraEyeY, cameraEyeZ, savedCameraEyeX, savedCameraEyeY, savedCameraEyeZ, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing) {
         autoSaveStatus = "Unsaved changes…"
         delay(800)
         val objectsJson = saveSceneObjects(objects)
@@ -719,6 +752,11 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             materialLoader.createColorInstance(Cyan, metallic = 0f, roughness = 0.35f)
         }
         val location = modelUri ?: "models/nova_starter.gltf"
+        val cameraNode = rememberCameraNode(engine)
+        val cameraManipulator = rememberCameraManipulator(
+            orbitHomePosition = Position(cameraEyeX, cameraEyeY, cameraEyeZ),
+            key = cameraPresetVersion
+        )
         key(location) {
             val instance = rememberModelInstance(engineModelLoader, location)
             val nodePosition = remember(x, y, z) { Position(x, y, z) }
@@ -729,6 +767,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 engine = engine,
                 modelLoader = engineModelLoader,
                 materialLoader = materialLoader,
+                cameraNode = cameraNode,
+                cameraManipulator = cameraManipulator,
                 onGestureListener = rememberOnGestureListener(
                     onSingleTapConfirmed = { _, node ->
                         val tappedId = node?.name
@@ -1210,6 +1250,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     .putFloat("x", x).putFloat("y", y).putFloat("z", z)
                     .putFloat("rx", rx).putFloat("ry", ry).putFloat("rz", rz)
                     .putFloat("scale", uniformScale)
+                    .putFloat("camera_eye_x", cameraEyeX).putFloat("camera_eye_y", cameraEyeY).putFloat("camera_eye_z", cameraEyeZ)
+                    .putFloat("saved_camera_eye_x", savedCameraEyeX).putFloat("saved_camera_eye_y", savedCameraEyeY).putFloat("saved_camera_eye_z", savedCameraEyeZ)
                     .putBoolean("light_enabled", lightEnabled)
                     .putFloat("light_power", lightPower)
                     .putString("model_uri", modelUri)
@@ -1267,6 +1309,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 put("x", x); put("y", y); put("z", z)
                 put("rx", rx); put("ry", ry); put("rz", rz)
                 put("scale", uniformScale)
+                put("camera_eye_x", cameraEyeX); put("camera_eye_y", cameraEyeY); put("camera_eye_z", cameraEyeZ)
+                put("saved_camera_eye_x", savedCameraEyeX); put("saved_camera_eye_y", savedCameraEyeY); put("saved_camera_eye_z", savedCameraEyeZ)
                 put("light_enabled", lightEnabled)
                 put("light_power", lightPower)
                 put("model_uri", modelUri ?: "")
