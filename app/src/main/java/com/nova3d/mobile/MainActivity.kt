@@ -594,21 +594,21 @@ private fun Nova3DApp() {
     var modelUri by remember { mutableStateOf<String?>(projectPrefs.getString("model_uri", null)) }
     var rigPreviewUri by remember { mutableStateOf<String?>(projectPrefs.getString("custom_mesh_uri", null)) }
     val previewScope = rememberCoroutineScope()
+    var projects by remember { mutableStateOf(loadProjects(projectPrefs.getString("projects_json", null))) }
+    var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
+    var activeProjectName by remember { mutableStateOf(projectPrefs.getString("active_project_name", "Untitled Scene") ?: "Untitled Scene") }
     fun savePreviewAsset(bytes: ByteArray, label: String) {
         previewScope.launch {
             val savedFile = withContext(Dispatchers.IO) {
-                val projectDir = java.io.File(context.filesDir, "projects/\${activeProjectId}")
+                val projectDir = java.io.File(context.filesDir, "projects/" + activeProjectId)
                 check(projectDir.exists() || projectDir.mkdirs()) { "Could not create the project asset folder." }
-                java.io.File(projectDir, "\${label}-\${System.currentTimeMillis()}.glb").apply { writeBytes(bytes) }
+                java.io.File(projectDir, label + "-" + System.currentTimeMillis() + ".glb").apply { writeBytes(bytes) }
             }
             rigPreviewUri = Uri.fromFile(savedFile).toString()
             projectPrefs.edit().putString("custom_mesh_uri", rigPreviewUri).apply()
             selected = "Studio"
         }
     }
-    var projects by remember { mutableStateOf(loadProjects(projectPrefs.getString("projects_json", null))) }
-    var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
-    var activeProjectName by remember { mutableStateOf(projectPrefs.getString("active_project_name", "Untitled Scene") ?: "Untitled Scene") }
     fun persistProjects(next: List<NovaProject>) {
         projects = next
         projectPrefs.edit().putString("projects_json", saveProjects(next)).apply()
