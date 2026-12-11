@@ -35,7 +35,7 @@ private fun decodeMesh(raw: String?): NovaMeshDocument? = runCatching {
 }.getOrNull()
 
 @Composable
-internal fun NovaMeshLabPanel(selectedObject: ScenePrimitive?, visible: Boolean, onClose: () -> Unit) {
+internal fun NovaMeshLabPanel(selectedObject: ScenePrimitive?, visible: Boolean, onClose: () -> Unit, onPreviewInFilament: (ByteArray) -> Unit) {
     if (!visible || selectedObject == null) return
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("nova_mesh_lab", Context.MODE_PRIVATE) }
@@ -76,7 +76,17 @@ internal fun NovaMeshLabPanel(selectedObject: ScenePrimitive?, visible: Boolean,
             }
             Text(if (issues.isEmpty()) "TOPOLOGY: VALID" else "TOPOLOGY: " + issues.size + " ISSUE(S)", color = if (issues.isEmpty()) Color(0xFF65D68A) else Color(0xFFFFC66D), fontSize = 9.sp)
             Text(message, color = Color(0xFF929AAF), fontSize = 9.sp)
-            Text("Mesh edits are saved locally. SceneView mesh rendering remains a separate integration step.", color = Color(0xFF929AAF), fontSize = 9.sp)
+            Text("Mesh edits are saved locally. Preview exports the edited topology as GLB and opens it in the native Filament Studio viewport.", color = Color(0xFF929AAF), fontSize = 9.sp)
+            Button(onClick = {
+                runCatching {
+                    val editable = EditableMesh(
+                        mesh.vertices.map { MeshPoint(it.x, it.y, it.z) },
+                        mesh.faces.map { MeshPolygon(it.indices) }
+                    )
+                    exportEditableMeshToGlb(editable, mesh.objectName)
+                }.onSuccess(onPreviewInFilament)
+                    .onFailure { message = "Viewport preview failed: ${it.message ?: "invalid mesh"}" }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Preview edited mesh in Studio", fontSize = 10.sp) }
             OutlinedButton(onClick = { message = mesh.toObj().take(1800) }, modifier = Modifier.fillMaxWidth()) { Text("Generate OBJ preview", fontSize = 10.sp) }
             if (message.startsWith("# NOVA Mesh Lab")) Text(message, color = Color.White, fontSize = 8.sp, lineHeight = 11.sp)
         }
