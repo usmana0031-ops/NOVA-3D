@@ -1,6 +1,16 @@
 package com.nova3d.mobile
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -237,6 +247,8 @@ fun MeshWorkbenchScreen() {
     var inset by remember { mutableFloatStateOf(0.18f) }
     var mirrorAxis by remember { mutableStateOf("x") }
     var message by remember { mutableStateOf("Cube mesh loaded • select a face and apply an operation.") }
+    var viewYaw by remember { mutableFloatStateOf(0.72f) }
+    var viewPitch by remember { mutableFloatStateOf(0.48f) }
     val context = LocalContext.current
     var pendingObj by remember { mutableStateOf("") }
     var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
@@ -276,6 +288,86 @@ fun MeshWorkbenchScreen() {
         Text("NOVA MESH LAB", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.secondary)
         Text("Polygon modelling workbench", style=MaterialTheme.typography.headlineSmall)
         Text("Offline mesh kernel • non-destructive history • topology checks", style=MaterialTheme.typography.bodySmall)
+        Card {
+            Column(Modifier.padding(10.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceBetween) {
+                    Text("LIVE MESH VIEWPORT", style=MaterialTheme.typography.labelMedium)
+                    Text("DRAG TO ORBIT • TAP A FACE", style=MaterialTheme.typography.labelSmall, color=MaterialTheme.colorScheme.secondary)
+                }
+                Canvas(
+                    Modifier.fillMaxWidth().height(250.dp)
+                        .pointerInput(mesh, viewYaw, viewPitch) {
+                            detectTapGestures { tap ->
+                                val scale = minOf(size.width, size.height) * 0.72f
+                                fun project(point: MeshPoint): Offset {
+                                    val cy = cos(viewYaw); val sy = sin(viewYaw)
+                                    val cp = cos(viewPitch); val sp = sin(viewPitch)
+                                    val px = point.x * cy - point.z * sy
+                                    val pz = point.x * sy + point.z * cy
+                                    val py = point.y * cp - pz * sp
+                                    return Offset(size.width / 2f + px * scale, size.height / 2f - py * scale)
+                                }
+                                val hit = mesh.faces.indices.minByOrNull { index ->
+                                    val face = mesh.faces[index]
+                                    if (face.vertices.any { it !in mesh.vertices.indices }) Float.MAX_VALUE
+                                    else {
+                                        val center = face.vertices.map { project(mesh.vertices[it]) }
+                                            .reduce { a, b -> Offset(a.x + b.x, a.y + b.y) } * (1f / face.vertices.size)
+                                        val dx = center.x - tap.x; val dy = center.y - tap.y
+                                        dx * dx + dy * dy
+                                    }
+                                }
+                                if (hit != null) selectedFace = hit
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, drag ->
+                                change.consume()
+                                viewYaw += drag.x * 0.009f
+                                viewPitch = (viewPitch - drag.y * 0.009f).coerceIn(-1.25f, 1.25f)
+                            }
+                        }
+                ) {
+                    drawRect(Color(0xFF101827))
+                    val scale = minOf(size.width, size.height) * 0.72f
+                    fun project(point: MeshPoint): Offset {
+                        val cy = cos(viewYaw); val sy = sin(viewYaw)
+                        val cp = cos(viewPitch); val sp = sin(viewPitch)
+                        val px = point.x * cy - point.z * sy
+                        val pz = point.x * sy + point.z * cy
+                        val py = point.y * cp - pz * sp
+                        return Offset(size.width / 2f + px * scale, size.height / 2f - py * scale)
+                    }
+                    val orderedFaces = mesh.faces.indices.sortedByDescending { index ->
+                        mesh.faces[index].vertices.filter { it in mesh.vertices.indices }
+                            .map { id ->
+                                val p = mesh.vertices[id]
+                                p.x * sin(viewYaw) + p.z * cos(viewYaw)
+                            }.average()
+                    }
+                    orderedFaces.forEach { index ->
+                        val face = mesh.faces[index]
+                        if (face.vertices.size >= 3 && face.vertices.all { it in mesh.vertices.indices }) {
+                            val points = face.vertices.map { project(mesh.vertices[it]) }
+                            val path = Path().apply {
+                                moveTo(points.first().x, points.first().y)
+                                points.drop(1).forEach { lineTo(it.x, it.y) }
+                                close()
+                            }
+                            val tint = if (index == selectedFace) Color(0xFFFFB74D) else Color(0xFF56D9E8)
+                            drawPath(path, tint.copy(alpha = if (index == selectedFace) 0.78f else 0.34f))
+                            drawPath(path, tint, style = Stroke(width = if (index == selectedFace) 4f else 2f))
+                            val center = points.reduce { a, b -> Offset(a.x + b.x, a.y + b.y) } * (1f / points.size)
+                            drawCircle(Color.White, radius = 3.5f, center = center)
+                        }
+                    }
+                    drawLine(Color(0xFF9274FF).copy(alpha = .55f), Offset(12f, size.height - 18f), Offset(58f, size.height - 18f), 2f)
+                    drawLine(Color(0xFF56D9E8).copy(alpha = .55f), Offset(12f, size.height - 18f), Offset(12f, size.height - 58f), 2f)
+                }
+                Text("Selected face ${selectedFace + 1} • ${mesh.faces.getOrNull(selectedFace)?.vertices?.size ?: 0} corners • Orbit with one finger", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = { viewYaw = 0.72f; viewPitch = 0.48f }, modifier = Modifier.fillMaxWidth()) { Text("Reset viewport angle") }
+            }
+        }
         Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Text("MESH STATISTICS", style=MaterialTheme.typography.labelMedium)
             Text("Vertices: ${mesh.vertices.size}    Faces: ${mesh.faces.size}")
