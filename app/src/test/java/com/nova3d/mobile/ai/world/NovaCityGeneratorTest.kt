@@ -28,10 +28,26 @@ class NovaCityGeneratorTest {
   assertEquals(160,w.settings.buildingCount);assertTrue(w.objects.size<=45)
   assertTrue(w.warnings.any{it.contains("Object limit")})
  }
- @Test fun weatherAndTimeAreRecognizedAndRendererLimitIsHonest(){
-  val g=NovaCityGenerator();val s=g.settingsFromPrompt("Create a rainy neon city at night")
-  assertEquals(NovaWeather.RAIN,s.weather);assertEquals(NovaTimeOfDay.NIGHT,s.timeOfDay)
-  assertTrue(g.generate("rainy night city",s).warnings.any{it.contains("renderer integration")})
+ @Test fun weatherAndTimeCreateVisibleEditableSceneElements(){
+  val g=NovaCityGenerator();val settings=g.settingsFromPrompt("Create a rainy neon city at night")
+  assertEquals(NovaWeather.RAIN,settings.weather);assertEquals(NovaTimeOfDay.NIGHT,settings.timeOfDay)
+  val world=g.generate("rainy night city",settings)
+  assertTrue(world.objects.any{it.name=="Moon"})
+  assertTrue(world.objects.count{it.name.startsWith("Rain drop")} > 20)
+  assertTrue(world.objects.any{it.name.startsWith("Street Light")})
+  assertTrue(world.warnings.none{it.contains("renderer integration")})
+  assertTrue(world.warnings.any{it.contains("static particle geometry")})
+ }
+ @Test fun cloudyAndFogWeatherAreRepresentedByEditableObjects(){
+  val g=NovaCityGenerator()
+  val clouds=g.generate("Create a cloudy city")
+  val fog=g.generate("Create a foggy city")
+  assertTrue(clouds.objects.any{it.name.startsWith("Cloud bank")})
+  assertTrue(fog.objects.any{it.name.startsWith("Ground fog")})
+ }
+ @Test fun snowWeatherCreatesEditableSnowParticles(){
+  val g=NovaCityGenerator();val world=g.generate("Create a snowy mountain environment")
+  assertTrue(world.objects.count{it.name.startsWith("Snow flake")} > 20)
  }
  @Test fun batchOneEngineRunsCityGenerationEndToEnd(){
   val p="Create a city with roads and buildings";val prepared=NovaAiDirector().prepare(NovaCommandInput(p))
