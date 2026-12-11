@@ -205,6 +205,17 @@ fun UvTextureStudioScreen() {
 internal data class NovaBone(val id:String,val name:String,val parentId:String?,val x:Float,val y:Float,val z:Float,val rotation:Float=0f)
 internal data class NovaInfluence(val boneId:String,val weight:Float)
 internal data class NovaRigKeyframe(val boneId:String,val frame:Int,val rotation:Float)
+internal fun evaluateNovaRigRotation(boneId:String,keyframes:List<NovaRigKeyframe>,frame:Int):Float? {
+    val keys=keyframes.filter{it.boneId==boneId}.sortedBy{it.frame}
+    if(keys.isEmpty()) return null
+    val before=keys.lastOrNull{it.frame<=frame}
+    val after=keys.firstOrNull{it.frame>=frame}
+    if(before==null) return after?.rotation
+    if(after==null || before.frame==after.frame) return before.rotation
+    val delta=((after.rotation-before.rotation+540f)%360f)-180f
+    val t=(frame-before.frame).toFloat()/(after.frame-before.frame)
+    return before.rotation+delta*t
+}
 internal data class NovaRigDocument(val bones:List<NovaBone>,val weights:Map<Int,List<NovaInfluence>>) {
     fun validate():List<String> = buildList {
         if(bones.isEmpty()) add("Rig has no bones.")
