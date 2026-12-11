@@ -25,6 +25,27 @@ class AdvancedStudioTest {
         assertTrue(invalid.validate().any { it.contains("inside 0..1") })
     }
 
+    @Test fun rigProjectBundleRoundTripsRigAndAnimationKeys() {
+        val rig = NovaRigDocument.humanoid()
+        val keys = listOf(NovaRigKeyframe("spine", 0, 0f), NovaRigKeyframe("spine", 30, 45f), NovaRigKeyframe("arm_l", 18, -25f))
+        val restored = parseNovaRigProject(serializeNovaRigProject(rig, keys))
+        assertEquals(rig, restored.rig)
+        assertEquals(keys.sortedWith(compareBy<NovaRigKeyframe>{it.frame}.thenBy{it.boneId}), restored.keyframes)
+    }
+
+    @Test fun rigProjectImportStillAcceptsLegacyRigJson() {
+        val rig = NovaRigDocument.humanoid()
+        val restored = parseNovaRigProject(rig.toJson())
+        assertEquals(rig, restored.rig)
+        assertTrue(restored.keyframes.isEmpty())
+    }
+
+    @Test fun rigProjectRejectsUnknownBonesAndOutOfRangeFrames() {
+        val rig = NovaRigDocument.humanoid()
+        assertTrue(runCatching { serializeNovaRigProject(rig, listOf(NovaRigKeyframe("missing", 5, 0f))) }.isFailure)
+        assertTrue(runCatching { serializeNovaRigProject(rig, listOf(NovaRigKeyframe("root", 121, 0f))) }.isFailure)
+    }
+
     @Test fun humanoidRigHasValidParentHierarchy() {
         val rig = NovaRigDocument.humanoid()
         assertTrue(rig.validate().isEmpty())
