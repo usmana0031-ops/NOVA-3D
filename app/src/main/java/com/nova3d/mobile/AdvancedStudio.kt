@@ -204,6 +204,28 @@ fun UvTextureStudioScreen() {
 /* Lightweight skeletal rig data with normalized per-vertex weights and pose evaluation. */
 internal data class NovaBone(val id:String,val name:String,val parentId:String?,val x:Float,val y:Float,val z:Float,val rotation:Float=0f)
 internal data class NovaInfluence(val boneId:String,val weight:Float)
+internal data class NovaRigPoint(val id:String,val x:Float,val y:Float)
+internal fun evaluateNovaRigPose(bones:List<NovaBone>, keyframes:List<NovaRigKeyframe>, frame:Int):List<NovaRigPoint> {
+    val byId=bones.associateBy{it.id}
+    val cache=mutableMapOf<String,NovaRigPoint>()
+    val visiting=mutableSetOf<String>()
+    fun resolve(b:NovaBone):NovaRigPoint {
+        cache[b.id]?.let{return it}
+        require(visiting.add(b.id)){"Rig hierarchy contains a cycle."}
+        val angle=Math.toRadians((evaluateNovaRigRotation(b.id,keyframes,frame) ?: b.rotation).toDouble())
+        val parent=b.parentId?.let{byId[it]?.let(::resolve)}
+        val px=parent?.x ?: 0f; val py=parent?.y ?: 0f
+        val parentAngle=parent?.let{it.id.let{id->(cache[id]?.let{0.0} ?: 0.0)}} ?: 0.0
+        val parentBone=b.parentId?.let{byId[it]}
+        val pa=parentBone?.let{Math.toRadians((evaluateNovaRigRotation(it.id,keyframes,frame) ?: it.rotation).toDouble())} ?: 0.0
+        val ca=kotlin.math.cos(pa).toFloat();val sa=kotlin.math.sin(pa).toFloat()
+        visiting.remove(b.id)
+        return NovaRigPoint(b.id,px+ca*b.x-sa*b.y,py+sa*b.x+ca*b.y).also{cache[b.id]=it}
+    }
+    bones.forEach(::resolve)
+    return bones.map{cache.getValue(it.id)}
+}
+
 internal data class NovaRigKeyframe(val boneId:String,val frame:Int,val rotation:Float)
 internal fun evaluateNovaRigRotation(boneId:String,keyframes:List<NovaRigKeyframe>,frame:Int):Float? {
     val keys=keyframes.filter{it.boneId==boneId}.sortedBy{it.frame}
@@ -310,6 +332,15 @@ fun AdvancedRiggingScreen() {
     var pendingRigGlb by remember { mutableStateOf<ByteArray?>(null) }
     var rigFrame by remember { mutableIntStateOf(0) }
     var rigKeyframes by remember { mutableStateOf(emptyList<NovaRigKeyframe>()) }
+    var playing by remember { mutableStateOf(false) }
+    LaunchedEffect(playing) {
+        while(playing && rigFrame < 120) {
+            kotlinx.coroutines.delay(33)
+            rigFrame=(rigFrame+1).coerceAtMost(120)
+            rig=rig.copy(bones=rig.bones.map{b->evaluateNovaRigRotation(b.id,rigKeyframes,rigFrame)?.let{b.copy(rotation=it)} ?: b})
+        }
+        if(rigFrame>=120) playing=false
+    }
     val context= LocalContext.current
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri:Uri? ->
         if(uri!=null) runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(pending.toByteArray())}?:error("Cannot open rig destination.")}.onSuccess{status="Rig JSON exported."}.onFailure{status="Rig export failed: ${it.message}"}
@@ -340,6 +371,20 @@ fun AdvancedRiggingScreen() {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text("NOVA ADVANCED RIGGING",style=MaterialTheme.typography.titleLarge)
         Text("Bone hierarchy • pose transforms • normalized vertex influence data • offline rig import/export",style=MaterialTheme.typography.bodySmall)
+        Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Text("LIVE SKELETON POSE PREVIEW",style=MaterialTheme.typography.titleMedium)
+            Canvas(Modifier.fillMaxWidth().height(230.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                val points=evaluateNovaRigPose(rig.bones,rigKeyframes,rigFrame).associateBy{it.id}
+                val scale=size.minDimension*.42f
+                fun screen(id:String):Offset { val p=points[id] ?: NovaRigPoint(id,0f,0f);return Offset(size.width/2+p.x*scale,size.height*.78f-p.y*scale) }
+                rig.bones.forEach { b ->
+                    val p=screen(b.id)
+                    b.parentId?.let { parent -> drawLine(Color(0xFF56D9E8),screen(parent),p,strokeWidth=7f) }
+                    drawCircle(if(b.id==selected) Color(0xFFFFC66D) else Color(0xFFB6C4D8),radius=9f,center=p)
+                }
+            }
+            Text("Pose preview • frame $rigFrame / 120",style=MaterialTheme.typography.bodySmall)
+        } }
         OutlinedButton(onClick={openRig.launch(arrayOf("application/json","text/*"))},modifier=Modifier.fillMaxWidth()) { Text("Import existing rig JSON") }
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("IMPORTED GLB SKIN BINDING",style=MaterialTheme.typography.titleMedium)
@@ -378,7 +423,11 @@ fun AdvancedRiggingScreen() {
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("BONE ANIMATION TIMELINE",style=MaterialTheme.typography.titleMedium)
             Text("Frame: $rigFrame • 30 FPS export")
-            Slider(value=rigFrame.toFloat(),onValueChange={rigFrame=it.roundToInt().coerceIn(0,120)},valueRange=0f..120f,steps=119)
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Button(onClick={if(rigFrame>=120)rigFrame=0;playing=!playing},modifier=Modifier.weight(1f)){Text(if(playing) "Pause" else "Play")}
+                OutlinedButton(onClick={playing=false;rigFrame=0},modifier=Modifier.weight(1f)){Text("Stop")}
+            }
+            Slider(value=rigFrame.toFloat(),onValueChange={playing=false;rigFrame=it.roundToInt().coerceIn(0,120)},valueRange=0f..120f,steps=119)
             Text("Selected bone: ${bone?.name ?: selected} • rotation: ${bone?.rotation?.toInt() ?: 0}°",style=MaterialTheme.typography.bodySmall)
             val previewRotation=evaluateNovaRigRotation(selected,rigKeyframes,rigFrame)
             OutlinedButton(
@@ -421,7 +470,7 @@ fun AdvancedRiggingScreen() {
             val ik=solveNovaTwoBoneIk(ikTargetX,ikTargetY,.65f,.65f)
             Text("IK solution • shoulder ${ik.rootDegrees.toInt()}° • elbow ${ik.jointDegrees.toInt()}°")
             OutlinedButton(onClick={rig=rig.copy(bones=rig.bones.map{when(it.id){"arm_l"->it.copy(rotation=ik.rootDegrees);"arm_r"->it.copy(rotation=ik.jointDegrees);else->it}});status="Two-bone IK pose applied to arm controls."},modifier=Modifier.fillMaxWidth()){Text("Apply IK to arm bones")}
-            Text("Rig controls and skin weights export to glTF JOINTS_0 / WEIGHTS_0. Bone animation playback and live viewport deformation remain separate follow-up work.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
+            Text("Rig pose preview and 30 FPS keyframe playback are available here; exported GLB carries JOINTS_0 / WEIGHTS_0 and rotation animation.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
             Button(onClick={val errors=rig.validate();status=if(errors.isEmpty()) "Rig validation passed • ${rig.bones.size} bones • ${rig.weights.size} weighted vertices." else errors.first()},modifier=Modifier.fillMaxWidth()){Text("Validate rig")}
             OutlinedButton(onClick={pending=rig.toJson();save.launch("nova_rig.json")},modifier=Modifier.fillMaxWidth()){Text("Export rig JSON")}
         } }
