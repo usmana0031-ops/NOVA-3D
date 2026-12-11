@@ -54,7 +54,7 @@ class NovaImportedSkeletonTest {
 
     private fun skinnedFixture(tiltedChild: Boolean = false): ByteArray {
         val childRotation = if (tiltedChild) "[0.1,0,0,0.994987]" else "[0,0,0,1]"
-        val json = """{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"Root","children":[1]},{"name":"Spine","translation":[0,0.25,0],"rotation":$childRotation}],"skins":[{"joints":[0,1],"skeleton":0}]}"""
+        val json = """{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"Root","children":[1]},{"name":"Spine","translation":[0,0.25,0],"rotation":$childRotation}],"skins":[{"joints":[0,1],"skeleton":0}],"buffers":[{"byteLength":0}]}"""
         val raw = json.toByteArray(Charsets.UTF_8)
         val jsonChunk = ByteArray((raw.size + 3) / 4 * 4) { 0x20.toByte() }
         System.arraycopy(raw, 0, jsonChunk, 0, raw.size)
