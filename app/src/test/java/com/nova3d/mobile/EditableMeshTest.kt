@@ -18,10 +18,10 @@ class EditableMeshTest {
             edgeUse.values.all { it == 2 })
     }
     @Test fun keyframeInterpolationMovesObjectsBetweenFrames() {
-        val object = ScenePrimitive(id="anim", name="Animated", type="cube")
+        val animatedObject = ScenePrimitive(id="anim", name="Animated", type="cube")
         val first = NovaKeyframe("anim", 0, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 1f, 1f)
         val last = NovaKeyframe("anim", 30, 3f, 6f, -3f, 0f, 90f, 0f, 2f, 1f, 1f, 1f)
-        val halfway = interpolateKeyframes(object, listOf(first, last), 15)
+        val halfway = interpolateKeyframes(animatedObject, listOf(first, last), 15)
         assertEquals(1.5f, halfway.x, 0.0001f)
         assertEquals(3f, halfway.y, 0.0001f)
         assertEquals(-1.5f, halfway.z, 0.0001f)
@@ -29,11 +29,11 @@ class EditableMeshTest {
         assertEquals(1.5f, halfway.scale, 0.0001f)
     }
     @Test fun keyframeEasingChangesInterpolationCurve() {
-        val object = ScenePrimitive(id="anim", name="Animated", type="cube")
+        val animatedObject = ScenePrimitive(id="anim", name="Animated", type="cube")
         val first = NovaKeyframe("anim", 0, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 1f, 1f)
         val last = NovaKeyframe("anim", 30, 10f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 1f, 1f)
-        val linear = interpolateKeyframes(object, listOf(first,last), 15, "Linear")
-        val easeIn = interpolateKeyframes(object, listOf(first,last), 15, "Ease In")
+        val linear = interpolateKeyframes(animatedObject, listOf(first,last), 15, "Linear")
+        val easeIn = interpolateKeyframes(animatedObject, listOf(first,last), 15, "Ease In")
         assertEquals(5f, linear.x, 0.0001f)
         assertEquals(2.5f, easeIn.x, 0.0001f)
     }
