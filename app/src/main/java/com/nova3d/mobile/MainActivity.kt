@@ -43,7 +43,9 @@ private data class NovaProject(val id: String, val name: String, val snapshot: S
 private data class ScenePrimitive(
     val id: String, val name: String, val type: String,
     val x: Float = 0f, val y: Float = 0f, val z: Float = 0f,
-    val rotation: Float = 0f, val scale: Float = 1f, val groupId: String? = null
+    val rotation: Float = 0f, val scale: Float = 1f, val groupId: String? = null,
+    val rotationX: Float = 0f, val rotationZ: Float = 0f,
+    val scaleX: Float = 1f, val scaleY: Float = 1f, val scaleZ: Float = 1f
 )
 
 class MainActivity : ComponentActivity() {
@@ -230,8 +232,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                 objects.forEach { obj ->
                     key(obj.id) {
                         val p = Position(obj.x, obj.y, obj.z)
-                        val r = Rotation(0f, obj.rotation, 0f)
-                        val sc = Scale(obj.scale)
+                        val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
+                        val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
                         if (obj.type == "sphere") SphereNode(position = p, rotation = r, scale = sc)
                         else CubeNode(position = p, rotation = r, scale = sc)
                     }
@@ -272,7 +274,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("$tool TRANSFORM", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 TextButton(onClick = {
-                    if (selectedObjectIds.isNotEmpty()) updateSelectedMany { it.copy(x=0f, y=0f, z=0f, rotation=0f, scale=1f) }
+                    if (selectedObjectIds.isNotEmpty()) updateSelectedMany { it.copy(x=0f, y=0f, z=0f, rotation=0f, rotationX=0f, rotationZ=0f, scale=1f, scaleX=1f, scaleY=1f, scaleZ=1f) }
                     else { x=0f; y=0f; z=0f; rx=0f; ry=0f; rz=0f; uniformScale=1f }
                 }) { Text("Reset", color = Violet, fontSize = 11.sp) }
             }
@@ -284,8 +286,17 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         AxisSlider("Y", selectedObject.y, -3f, 3f) { v -> val d=v-selectedObject.y; updateSelectedMany { it.copy(y=(it.y+d).coerceIn(-3f,3f)) } }
                         AxisSlider("Z", selectedObject.z, -3f, 3f) { v -> val d=v-selectedObject.z; updateSelectedMany { it.copy(z=(it.z+d).coerceIn(-3f,3f)) } }
                     }
-                    "Rotate" -> AxisSlider("Y°", selectedObject.rotation, -180f, 180f) { v -> val d=v-selectedObject.rotation; updateSelectedMany { it.copy(rotation=(it.rotation+d).coerceIn(-180f,180f)) } }
-                    else -> AxisSlider("Uniform", selectedObject.scale, 0.2f, 4f) { v -> val ratio=v/selectedObject.scale.coerceAtLeast(0.001f); updateSelectedMany { it.copy(scale=(it.scale*ratio).coerceIn(0.2f,4f)) } }
+                    "Rotate" -> {
+                        AxisSlider("X°", selectedObject.rotationX, -180f, 180f) { v -> val d=v-selectedObject.rotationX; updateSelectedMany { it.copy(rotationX=(it.rotationX+d).coerceIn(-180f,180f)) } }
+                        AxisSlider("Y°", selectedObject.rotation, -180f, 180f) { v -> val d=v-selectedObject.rotation; updateSelectedMany { it.copy(rotation=(it.rotation+d).coerceIn(-180f,180f)) } }
+                        AxisSlider("Z°", selectedObject.rotationZ, -180f, 180f) { v -> val d=v-selectedObject.rotationZ; updateSelectedMany { it.copy(rotationZ=(it.rotationZ+d).coerceIn(-180f,180f)) } }
+                    }
+                    else -> {
+                        AxisSlider("Uniform", selectedObject.scale, 0.2f, 4f) { v -> val ratio=v/selectedObject.scale.coerceAtLeast(0.001f); updateSelectedMany { it.copy(scale=(it.scale*ratio).coerceIn(0.2f,4f)) } }
+                        AxisSlider("Scale X", selectedObject.scaleX, 0.2f, 3f) { v -> val ratio=v/selectedObject.scaleX.coerceAtLeast(0.001f); updateSelectedMany { it.copy(scaleX=(it.scaleX*ratio).coerceIn(0.2f,3f)) } }
+                        AxisSlider("Scale Y", selectedObject.scaleY, 0.2f, 3f) { v -> val ratio=v/selectedObject.scaleY.coerceAtLeast(0.001f); updateSelectedMany { it.copy(scaleY=(it.scaleY*ratio).coerceIn(0.2f,3f)) } }
+                        AxisSlider("Scale Z", selectedObject.scaleZ, 0.2f, 3f) { v -> val ratio=v/selectedObject.scaleZ.coerceAtLeast(0.001f); updateSelectedMany { it.copy(scaleZ=(it.scaleZ*ratio).coerceIn(0.2f,3f)) } }
+                    }
                 }
             } else when (tool) {
                 "Move" -> { AxisSlider("X", x, -3f, 3f) { x=it }; AxisSlider("Y", y, -3f, 3f) { y=it }; AxisSlider("Z", z, -3f, 3f) { z=it } }
@@ -423,7 +434,9 @@ private fun loadSceneObjects(raw: String?): List<ScenePrimitive> = runCatching {
             val o = array.getJSONObject(i)
             ScenePrimitive(o.getString("id"), o.getString("name"), o.getString("type"),
                 o.optDouble("x",0.0).toFloat(), o.optDouble("y",0.0).toFloat(), o.optDouble("z",0.0).toFloat(),
-                o.optDouble("rotation",0.0).toFloat(), o.optDouble("scale",1.0).toFloat(), o.optString("groupId").takeIf { it.isNotBlank() })
+                o.optDouble("rotation",0.0).toFloat(), o.optDouble("scale",1.0).toFloat(), o.optString("groupId").takeIf { it.isNotBlank() },
+                o.optDouble("rotationX",0.0).toFloat(), o.optDouble("rotationZ",0.0).toFloat(),
+                o.optDouble("scaleX",1.0).toFloat(), o.optDouble("scaleY",1.0).toFloat(), o.optDouble("scaleZ",1.0).toFloat())
         }
     }
 }.getOrDefault(emptyList())
@@ -432,6 +445,8 @@ private fun saveSceneObjects(objects: List<ScenePrimitive>): String = JSONArray(
     objects.forEach { obj -> put(JSONObject().apply {
         put("id",obj.id); put("name",obj.name); put("type",obj.type)
         put("x",obj.x); put("y",obj.y); put("z",obj.z); put("rotation",obj.rotation); put("scale",obj.scale); put("groupId",obj.groupId ?: "")
+        put("rotationX",obj.rotationX); put("rotationZ",obj.rotationZ)
+        put("scaleX",obj.scaleX); put("scaleY",obj.scaleY); put("scaleZ",obj.scaleZ)
     }) }
 }.toString()
 
