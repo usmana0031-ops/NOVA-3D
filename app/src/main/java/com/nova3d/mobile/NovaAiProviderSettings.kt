@@ -149,9 +149,7 @@ internal suspend fun generateNovaAiText(context: Context, prompt: String): Strin
 internal suspend fun testNovaAiProviderConnection(context: Context): String = withContext(Dispatchers.IO) {
     val config = NovaAiProviderVault.load(context) ?: error("Save provider settings first.")
     val apiKey = NovaAiProviderVault.readApiKey(context)
-    val endpoint = config.endpoint.trim().removeSuffix("/")
-    require(endpoint.startsWith("https://", ignoreCase = true)) { "Only HTTPS provider endpoints are supported." }
-    val requestUrl = if (endpoint.endsWith("/chat/completions")) endpoint else "$endpoint/v1/chat/completions"
+    val requestUrl = novaChatCompletionsUrl(config.endpoint)
     val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 15000
