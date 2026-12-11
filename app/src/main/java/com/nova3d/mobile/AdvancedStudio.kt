@@ -204,6 +204,7 @@ fun UvTextureStudioScreen() {
 /* Lightweight skeletal rig data with normalized per-vertex weights and pose evaluation. */
 internal data class NovaBone(val id:String,val name:String,val parentId:String?,val x:Float,val y:Float,val z:Float,val rotation:Float=0f)
 internal data class NovaInfluence(val boneId:String,val weight:Float)
+internal data class NovaRigKeyframe(val boneId:String,val frame:Int,val rotation:Float)
 internal data class NovaRigDocument(val bones:List<NovaBone>,val weights:Map<Int,List<NovaInfluence>>) {
     fun validate():List<String> = buildList {
         if(bones.isEmpty()) add("Rig has no bones.")
