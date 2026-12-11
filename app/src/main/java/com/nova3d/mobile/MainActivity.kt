@@ -1015,7 +1015,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     }
     LaunchedEffect(importedModelRoot, rigPreviewUri) {
         if (rigPreviewUri != null) {
-            importedModelRoot?.takeIf { it.animationCount > 0 }?.playAnimation(0, speed = 1f, loop = true)
+            importedModelRoot?.takeIf { it.animationCount > 0 }?.let { model -> model.playAnimation(model.animationCount - 1, speed = 1f, loop = true) }
         }
     }
     LaunchedEffect(modelUri, projectName) {
