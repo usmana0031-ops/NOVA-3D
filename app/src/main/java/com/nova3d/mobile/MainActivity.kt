@@ -1541,6 +1541,30 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         }
     }
 
+    Surface(color = Color(0xFF17191F), shape = RoundedCornerShape(7.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(String.format(java.util.Locale.US, "00:%02d  %02d f", timelineFrame / 30, timelineFrame), color = Color(0xFFD7D8DE), fontSize = 9.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = { undoScene() }, enabled = undoHistory.isNotEmpty(), modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.Undo, null, tint = if (undoHistory.isNotEmpty()) Color.White else Muted, modifier = Modifier.size(17.dp))
+                }
+                IconButton(onClick = { redoScene() }, enabled = redoHistory.isNotEmpty(), modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Default.Redo, null, tint = if (redoHistory.isNotEmpty()) Color.White else Muted, modifier = Modifier.size(17.dp))
+                }
+                IconButton(onClick = { animationPlaying = !animationPlaying }, modifier = Modifier.size(32.dp)) {
+                    Icon(if (animationPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(21.dp))
+                }
+                Text("4s", color = Color(0xFFD7D8DE), fontSize = 9.sp)
+            }
+            Slider(
+                value = timelineFrame.toFloat().coerceIn(0f, 120f),
+                onValueChange = { frame -> animationPlaying = false; timelineFrame = frame.toInt(); applyAnimationFrame(timelineFrame) },
+                valueRange = 0f..120f,
+                modifier = Modifier.fillMaxWidth().height(20.dp),
+                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Violet, inactiveTrackColor = Color(0xFF3A3C44))
+            )
+        }
+    }
     Spacer(Modifier.height(5.dp))
     Surface(color = Color(0xFF101116), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
         Row(
