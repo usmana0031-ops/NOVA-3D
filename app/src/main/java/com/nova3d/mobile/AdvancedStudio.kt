@@ -355,6 +355,7 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
     var status by remember { mutableStateOf("Starter humanoid skeleton • edit bone poses, skin weights and two-bone IK.") }
     var pending by remember { mutableStateOf("") }
     var importedRigGlb by remember { mutableStateOf<ByteArray?>(null) }
+    var importedJointNodeByBoneId by remember { mutableStateOf<Map<String, Int>?>(null) }
     var pendingRigGlb by remember { mutableStateOf<ByteArray?>(null) }
     var pendingPoseGlb by remember { mutableStateOf<ByteArray?>(null) }
     var pendingPoseFrame by remember { mutableIntStateOf(-1) }
@@ -378,15 +379,27 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
     val openRigGlb=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
         if(uri!=null) runCatching {
             val bytes=context.contentResolver.openInputStream(uri)?.use{it.readBytes()} ?: error("Cannot read imported GLB.")
-            val count=glbSharedMeshVertexCount(bytes)
-            val rootId=rig.bones.firstOrNull{it.parentId==null}?.id ?: error("Rig needs a root bone.")
-            bytes to (0 until count).associateWith{listOf(NovaInfluence(rootId,1f))}
-        }.onSuccess { (bytes,weights) ->
+            if (glbHasSkin(bytes)) {
+                val skeleton = extractNovaImportedSkeleton(bytes)
+                Triple(bytes, skeleton, emptyMap<Int, List<NovaInfluence>>())
+            } else {
+                val count=glbSharedMeshVertexCount(bytes)
+                val rootId=rig.bones.firstOrNull{it.parentId==null}?.id ?: error("Rig needs a root bone.")
+                Triple(bytes, null, (0 until count).associateWith{listOf(NovaInfluence(rootId,1f))})
+            }
+        }.onSuccess { (bytes,skeleton,weights) ->
             importedRigGlb=bytes
+            importedJointNodeByBoneId=skeleton?.jointNodeByBoneId
             pendingRigGlb=null;pendingPoseGlb=null;pendingPoseFrame=-1
-            rig=rig.copy(weights=weights)
+            if (skeleton != null) {
+                rig=skeleton.rig
+                selected=skeleton.rig.bones.first { it.parentId == null }.id
+                status="Original GLB skeleton imported • ${skeleton.rig.bones.size} joints • edit Z-axis rotations and export a posed copy."
+            } else {
+                rig=rig.copy(weights=weights)
+                status="GLB mesh loaded • ${weights.size} vertices initialized to root bone weights. Add a NOVA rig before binding."
+            }
             selectedVertex=0
-            status="Imported GLB loaded • ${weights.size} vertices initialized to root bone weights."
         }.onFailure { status="Rig model import failed: ${it.message}" }
     }
     val saveRigGlb=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")){uri:Uri? ->
@@ -425,18 +438,28 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
             OutlinedButton(onClick={openRigGlb.launch(arrayOf("model/gltf-binary","application/octet-stream"))},modifier=Modifier.fillMaxWidth()) { Text("Import GLB for rigging") }
             Button(
                 onClick={
-                    runCatching { attachNovaRigToGlb(importedRigGlb ?: error("Import a GLB first."),rig,rigKeyframes) }
-                        .onSuccess { pendingRigGlb=it; status="NOVA skeleton, skin weights, inverse bind matrices and ${rigKeyframes.size} animation key(s) attached to imported GLB." }
+                    runCatching {
+                        val source = importedRigGlb ?: error("Import a GLB first.")
+                        val importedMap = importedJointNodeByBoneId
+                        if (importedMap != null) applyNovaImportedSkeletonFrame(source, rig, importedMap, rigKeyframes, rigFrame)
+                        else attachNovaRigToGlb(source,rig,rigKeyframes)
+                    }
+                        .onSuccess { pendingRigGlb=it; status=if(importedJointNodeByBoneId != null) "Edited imported skeleton pose baked at frame $rigFrame. Source GLB and original project remain unchanged." else "NOVA skeleton, skin weights, inverse bind matrices and ${rigKeyframes.size} animation key(s) attached to imported GLB." }
                         .onFailure { status="GLB skin binding failed: ${it.message}" }
                 },
                 enabled=importedRigGlb!=null,
                 modifier=Modifier.fillMaxWidth()
-            ) { Text("Bind rig + animation to imported GLB") }
+            ) { Text(if(importedJointNodeByBoneId != null) "Apply edited pose to imported GLB" else "Bind rig + animation to imported GLB") }
             OutlinedButton(onClick={pendingRigGlb?.let{saveRigGlb.launch("nova_rigged_model.glb")} ?: run{status="Bind a rig before exporting."}},enabled=pendingRigGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Export rigged GLB") }
             OutlinedButton(
                 onClick={runCatching {
-                    val bound=attachNovaRigToGlb(importedRigGlb ?: error("Import a GLB first."),rig,emptyList())
-                    applyNovaRigAnimationFrameToGlb(bound,rig,rigKeyframes,rigFrame)
+                    val source=importedRigGlb ?: error("Import a GLB first.")
+                    val importedMap=importedJointNodeByBoneId
+                    if(importedMap != null) applyNovaImportedSkeletonFrame(source,rig,importedMap,rigKeyframes,rigFrame)
+                    else {
+                        val bound=attachNovaRigToGlb(source,rig,emptyList())
+                        applyNovaRigAnimationFrameToGlb(bound,rig,rigKeyframes,rigFrame)
+                    }
                 }.onSuccess { pendingPoseGlb=it; pendingPoseFrame=rigFrame; status="Timeline pose at frame $rigFrame baked into a separate GLB. Original rig and imported model are unchanged." }
                     .onFailure { status="Pose export failed: ${it.message}" }},
                 enabled=importedRigGlb!=null,
@@ -445,7 +468,7 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
             OutlinedButton(onClick={pendingPoseGlb?.let{savePoseGlb.launch("nova_rig_pose_frame_$pendingPoseFrame.glb")} ?: run{status="Bake a timeline frame before exporting."}},enabled=pendingPoseGlb!=null && pendingPoseFrame==rigFrame,modifier=Modifier.fillMaxWidth()) { Text("Export posed GLB frame") }
             OutlinedButton(onClick={pendingRigGlb?.let(onPreviewInFilament) ?: run{status="Bind rig + animation before previewing it in Filament."}},enabled=pendingRigGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Preview rig animation in Filament") }
             OutlinedButton(onClick={pendingPoseGlb?.takeIf{pendingPoseFrame==rigFrame}?.let(onPreviewInFilament) ?: run{status="Bake the current timeline frame before previewing it."}},enabled=pendingPoseGlb!=null && pendingPoseFrame==rigFrame,modifier=Modifier.fillMaxWidth()) { Text("Preview baked frame in Filament") }
-            Text("Supported: embedded GLB, FLOAT POSITION accessors and mesh primitives sharing one vertex count.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
+            Text(if(importedJointNodeByBoneId != null) "Imported skeleton mode: existing GLB joints are edited in place; the current editor supports planar Z-axis joint rotations and translation. Each export bakes the selected timeline frame." else "New-rig mode: embedded GLB, FLOAT POSITION accessors and mesh primitives sharing one vertex count are supported.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
         } }
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("SKELETON HIERARCHY",style=MaterialTheme.typography.titleMedium)
