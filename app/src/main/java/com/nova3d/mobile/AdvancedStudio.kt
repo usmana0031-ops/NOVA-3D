@@ -462,14 +462,24 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
     var exposure by remember{mutableFloatStateOf(1f)}
     var ambient by remember{mutableFloatStateOf(.28f)}
     var bitmap by remember{mutableStateOf<Bitmap?>(null)}
-    var status by remember{mutableStateOf("Offline CPU renderer ready • render a still image from visible NOVA primitives.")}
+    var status by remember{mutableStateOf("Offline CPU renderer ready • render NOVA primitives or imported GLB triangle meshes.")}
     val context=LocalContext.current
     var pending by remember{mutableStateOf<ByteArray?>(null)}
+    var importedTriangles by remember{mutableStateOf<List<NovaRenderTriangle>>(emptyList())}
+    val openRenderGlb=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
+        if(uri!=null) runCatching {
+            context.contentResolver.openInputStream(uri)?.use{extractGlbRenderTriangles(it.readBytes())} ?: error("Cannot read GLB.")
+        }.onSuccess { importedTriangles=it;status="Imported GLB render mesh loaded • ${it.size} triangles." }
+            .onFailure { status="GLB render import failed: ${it.message}" }
+    }
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")){uri:Uri?->if(uri!=null)runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(pending?:error("No render data."))}?:error("Cannot open render destination.")}.onSuccess{status="PNG render exported."}.onFailure{status="Render export failed: ${it.message}"}}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
         Text("NOVA ADVANCED RENDER",style=MaterialTheme.typography.titleLarge)
         Text("Offline CPU still renderer • depth-tested triangles • directional lighting • PBR-inspired material response",style=MaterialTheme.typography.bodySmall)
         Card{Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Text("IMPORTED GLB RENDER INPUT")
+            OutlinedButton(onClick={openRenderGlb.launch(arrayOf("model/gltf-binary","application/octet-stream"))},modifier=Modifier.fillMaxWidth()) { Text("Import GLB mesh for rendering") }
+            Text("Imported mesh triangles: ${importedTriangles.size}",style=MaterialTheme.typography.bodySmall)
             Text("OUTPUT RESOLUTION")
             listOf(512,1024,1536,2048).forEach{v->FilterChip(selected=width==v,onClick={width=v},label={Text("${v}×${v}")})}
             Text("Exposure: ${"%.2f".format(exposure)}")
@@ -478,10 +488,10 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
             Slider(value=ambient,onValueChange={ambient=it},valueRange=.05f..1f)
             Button(
                 onClick = {
-                    runCatching { renderNovaStill(objects, NovaRenderSettings(width, width, exposure, ambient)) }
+                    runCatching { renderNovaStill(objects, NovaRenderSettings(width, width, exposure, ambient), importedTriangles) }
                         .onSuccess { rendered ->
                             bitmap = rendered
-                            status = "Rendered ${objects.count { it.visible }} visible objects at ${width}×${width}."
+                            status = "Rendered ${objects.count { it.visible }} visible NOVA objects and ${importedTriangles.size} imported GLB triangles at ${width}×${width}."
                         }
                         .onFailure { error -> status = "Render failed: ${error.message}" }
                 },
