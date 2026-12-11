@@ -324,13 +324,24 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         val index = objects.indexOfFirst { it.id == selectedObjectId }
         if (index >= 0) objects = objects.toMutableList().also { it[index] = change(it[index]) }
     }
+    fun expandedSelection(): Set<String> {
+        val selectedGroups = objects.filter { it.id in selectedObjectIds }
+            .mapNotNull { it.groupId }.toSet()
+        return selectedObjectIds + objects.filter { it.groupId != null && it.groupId in selectedGroups }.map { it.id }
+    }
     fun updateSelectedMany(change: (ScenePrimitive) -> ScenePrimitive) {
-        if (selectedObjectIds.isEmpty()) return
-        objects = objects.map { if (it.id in selectedObjectIds) change(it) else it }
+        val targets = expandedSelection()
+        if (targets.isEmpty()) return
+        objects = objects.map { if (it.id in targets) change(it) else it }
     }
     fun toggleObjectSelection(id: String) {
-        selectedObjectIds = if (id in selectedObjectIds) selectedObjectIds - id else selectedObjectIds + id
-        selectedObjectId = if (id in selectedObjectIds) selectedObjectIds.firstOrNull() else id
+        val tapped = objects.firstOrNull { it.id == id } ?: return
+        val linkedIds = if (tapped.groupId == null) setOf(id)
+            else objects.filter { it.groupId == tapped.groupId }.map { it.id }.toSet()
+        val next = if (linkedIds.any { it in selectedObjectIds }) selectedObjectIds - linkedIds
+            else selectedObjectIds + linkedIds
+        selectedObjectIds = next
+        selectedObjectId = if (id in next) id else next.firstOrNull()
     }
 
     Text("PROJECT  /  $projectName", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
@@ -586,13 +597,23 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(onClick = {
-                val group = java.util.UUID.randomUUID().toString()
-                objects = objects.map { if (it.id in selectedObjectIds) it.copy(groupId = group) else it }
-            }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel)) {
-                Icon(Icons.Default.Folder, null, modifier = Modifier.size(15.dp)); Text("Group all", fontSize = 10.sp)
+                val targets = expandedSelection()
+                if (targets.size >= 2) {
+                    val group = java.util.UUID.randomUUID().toString()
+                    objects = objects.map { if (it.id in targets) it.copy(groupId = group) else it }
+                    selectedObjectIds = targets
+                    selectedObjectId = targets.firstOrNull()
+                }
+            }, enabled = expandedSelection().size >= 2,
+                modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel)) {
+                Icon(Icons.Default.Folder, null, modifier = Modifier.size(15.dp)); Text("Group selected", fontSize = 10.sp)
             }
-            OutlinedButton(onClick = { objects = objects.map { it.copy(groupId = null) } }, modifier = Modifier.weight(1f)) {
-                Text("Ungroup all", fontSize = 10.sp)
+            OutlinedButton(onClick = {
+                val targets = expandedSelection()
+                objects = objects.map { if (it.id in targets) it.copy(groupId = null) else it }
+            }, enabled = objects.any { it.id in expandedSelection() && it.groupId != null },
+                modifier = Modifier.weight(1f)) {
+                Text("Ungroup selected", fontSize = 10.sp)
             }
         }
     }
@@ -611,7 +632,12 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         Column(Modifier.padding(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("OBJECTS (${objects.size + 1}) • SELECTED ${selectedObjectIds.size}", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                if (selectedObjectIds.isNotEmpty()) TextButton(onClick = { objects = objects.filterNot { it.id in selectedObjectIds }; selectedObjectIds = emptySet(); selectedObjectId = null }) { Text("Delete selected", color = Color(0xFFFF7B86), fontSize = 10.sp) }
+                if (selectedObjectIds.isNotEmpty()) TextButton(onClick = {
+                    val targets = expandedSelection()
+                    objects = objects.filterNot { it.id in targets }
+                    selectedObjectIds = emptySet()
+                    selectedObjectId = null
+                }) { Text("Delete selected", color = Color(0xFFFF7B86), fontSize = 10.sp) }
             }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (selectedObjectId == null) Violet.copy(alpha=.18f) else Color.Transparent).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.ViewInAr, tint = Violet, contentDescription = null); Spacer(Modifier.width(8.dp))
@@ -630,7 +656,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         }
     }
     Spacer(Modifier.height(6.dp))
-    Text("Tap hierarchy rows to multi-select • Transform sliders edit all selected objects relative to the first selection", color = Muted, fontSize = 10.sp)
+    Text("Tap any grouped object to select its entire group • Transform, reset and delete apply to the whole selected group", color = Muted, fontSize = 10.sp)
 }
 
 @Composable
