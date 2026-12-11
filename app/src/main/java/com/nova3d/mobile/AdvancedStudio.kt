@@ -548,10 +548,14 @@ fun AdvancedRiggingScreen(onPreviewInFilament: (ByteArray) -> Unit = {}) {
 }
 
 /* Offline CPU still renderer for NOVA primitive scenes. */
-internal data class NovaRenderSettings(val width:Int=1024,val height:Int=1024,val exposure:Float=1f,val ambient:Float=.28f,val samples:Int=1)
+internal data class NovaRenderSettings(
+    val width:Int=1024,val height:Int=1024,val exposure:Float=1f,val ambient:Float=.28f,val samples:Int=1,
+    val fogDensity:Float=0f,val shadowsEnabled:Boolean=true,val fogColor:Int=AndroidColor.rgb(150,165,185)
+)
 internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSettings,glbTriangles:List<NovaRenderTriangle> = emptyList()):Bitmap {
     require(settings.width in 128..2048 && settings.height in 128..2048)
     require(settings.exposure.isFinite() && settings.exposure in .1f..4f)
+    require(settings.fogDensity.isFinite() && settings.fogDensity in 0f..0.35f)
     val w=settings.width;val h=settings.height
     val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
     val pixels=IntArray(w*h){AndroidColor.rgb(12,16,28)}
@@ -588,7 +592,7 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
         val c=runCatching{AndroidColor.parseColor(hex)}.getOrDefault(AndroidColor.CYAN)
         return shadeColor(c,nx,ny,nz,metal,rough)
     }
-    fun drawTriangle(va:Triple<Float,Float,Float>,vb:Triple<Float,Float,Float>,vc:Triple<Float,Float,Float>,hex:String,metal:Float,rough:Float,texture:Bitmap?=null,uvA:Pair<Float,Float>?=null,uvB:Pair<Float,Float>?=null,uvC:Pair<Float,Float>?=null) {
+    fun drawTriangle(va:Triple<Float,Float,Float>,vb:Triple<Float,Float,Float>,vc:Triple<Float,Float,Float>,hex:String,metal:Float,rough:Float,texture:Bitmap?=null,uvA:Pair<Float,Float>?=null,uvB:Pair<Float,Float>?=null,uvC:Pair<Float,Float>?=null,shadowOnly:Boolean=false,alpha:Float=1f) {
         val a=project(va);val b=project(vb);val c=project(vc)
         val abx=b.first-a.first;val aby=b.second-a.second;val abz=b.third-a.third
         val acx=c.first-a.first;val acy=c.second-a.second;val acz=c.third-a.third
@@ -606,18 +610,49 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
             if(u>=0f&&v>=0f&&t>=0f) {
                 val z=u*a.third+v*b.third+t*c.third
                 val idx=py*w+px
-                if(z<depth[idx]) {
-                    depth[idx]=z
-                    val sampled=if(texture!=null && uvA!=null && uvB!=null && uvC!=null) {
+                val passesDepth = if(shadowOnly) z >= depth[idx] - 0.001f else z < depth[idx]
+                if(passesDepth) {
+                    if(!shadowOnly) depth[idx]=z
+                    val sampled=if(shadowOnly) AndroidColor.rgb(5,7,12) else if(texture!=null && uvA!=null && uvB!=null && uvC!=null) {
                         val tu=uvA.first*u+uvB.first*v+uvC.first*t
                         val tv=uvA.second*u+uvB.second*v+uvC.second*t
                         val tx=(tu*texture.width).toInt().coerceIn(0,texture.width-1)
                         val ty=(tv*texture.height).toInt().coerceIn(0,texture.height-1)
                         shadeColor(texture.getPixel(tx,ty),nx,ny,nz,metal,rough)
                     } else color
-                    pixels[idx]=sampled
+                    if(shadowOnly) {
+                        val aMix=alpha.coerceIn(0f,1f)
+                        val dst=pixels[idx]
+                        fun mixChannel(src:Int,dstValue:Int)= (src*aMix+dstValue*(1f-aMix)).roundToInt().coerceIn(0,255)
+                        pixels[idx]=AndroidColor.rgb(mixChannel(AndroidColor.red(sampled),AndroidColor.red(dst)),
+                            mixChannel(AndroidColor.green(sampled),AndroidColor.green(dst)),
+                            mixChannel(AndroidColor.blue(sampled),AndroidColor.blue(dst)))
+                    } else {
+                        val fogAmount=(1.0-kotlin.math.exp((-settings.fogDensity*(z-5f).coerceAtLeast(0f)).toDouble())).toFloat().coerceIn(0f,.9f)
+                        fun fogChannel(src:Int,fog:Int)=(src*(1f-fogAmount)+fog*fogAmount).roundToInt().coerceIn(0,255)
+                        pixels[idx]=AndroidColor.rgb(fogChannel(AndroidColor.red(sampled),AndroidColor.red(settings.fogColor)),
+                            fogChannel(AndroidColor.green(sampled),AndroidColor.green(settings.fogColor)),
+                            fogChannel(AndroidColor.blue(sampled),AndroidColor.blue(settings.fogColor)))
+                    }
                 }
             }
+        }
+    }
+    if(settings.shadowsEnabled) {
+        visible.forEach { obj ->
+            val groundY = -0.62f
+            val objectHeight = (obj.y + obj.scale * obj.scaleY * 0.5f - groundY).coerceAtLeast(0.05f)
+            val shadowCenterX = obj.x - lx * (objectHeight / ly.coerceAtLeast(0.05f))
+            val shadowCenterZ = obj.z - lz * (objectHeight / ly.coerceAtLeast(0.05f))
+            val radiusX = (obj.scale * obj.scaleX * 0.62f).coerceIn(0.08f, 2.5f)
+            val radiusZ = (obj.scale * obj.scaleZ * 0.62f).coerceIn(0.08f, 2.5f)
+            val center = Triple(shadowCenterX, groundY, shadowCenterZ)
+            val ring = (0..16).map { i ->
+                val angle = 2.0 * PI * i / 16.0
+                Triple(shadowCenterX + radiusX * cos(angle).toFloat(), groundY,
+                    shadowCenterZ + radiusZ * sin(angle).toFloat())
+            }
+            for(i in 0 until 16) drawTriangle(center, ring[i], ring[i+1], "#05070C", 0f, 1f, shadowOnly=true, alpha=0.22f)
         }
     }
     visible.forEach{obj->
@@ -644,6 +679,8 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
     var width by remember{mutableIntStateOf(1024)}
     var exposure by remember{mutableFloatStateOf(1f)}
     var ambient by remember{mutableFloatStateOf(.28f)}
+    var fogDensity by remember{mutableFloatStateOf(0f)}
+    var shadowsEnabled by remember{mutableStateOf(true)}
     var bitmap by remember{mutableStateOf<Bitmap?>(null)}
     var status by remember{mutableStateOf("Offline CPU renderer ready • render NOVA primitives or imported GLB triangle meshes.")}
     val context=LocalContext.current
@@ -658,7 +695,7 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")){uri:Uri?->if(uri!=null)runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(pending?:error("No render data."))}?:error("Cannot open render destination.")}.onSuccess{status="PNG render exported."}.onFailure{status="Render export failed: ${it.message}"}}
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(10.dp)){
         Text("NOVA ADVANCED RENDER",style=MaterialTheme.typography.titleLarge)
-        Text("Offline CPU still renderer • depth-tested triangles • directional lighting • PBR-inspired material response",style=MaterialTheme.typography.bodySmall)
+        Text("Offline CPU still renderer • depth-tested triangles • directional lighting • contact-shadow approximation • depth fog",style=MaterialTheme.typography.bodySmall)
         Card{Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("IMPORTED GLB RENDER INPUT")
             OutlinedButton(onClick={openRenderGlb.launch(arrayOf("model/gltf-binary","application/octet-stream"))},modifier=Modifier.fillMaxWidth()) { Text("Import GLB mesh for rendering") }
@@ -669,12 +706,18 @@ internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
             Slider(value=exposure,onValueChange={exposure=it},valueRange=.1f..2.5f)
             Text("Ambient light: ${"%.2f".format(ambient)}")
             Slider(value=ambient,onValueChange={ambient=it},valueRange=.05f..1f)
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Text("Projected contact shadows",modifier=Modifier.weight(1f))
+                Switch(checked=shadowsEnabled,onCheckedChange={shadowsEnabled=it})
+            }
+            Text("Depth fog: ${"%.2f".format(fogDensity)}")
+            Slider(value=fogDensity,onValueChange={fogDensity=it},valueRange=0f..0.35f)
             Button(
                 onClick = {
-                    runCatching { renderNovaStill(objects, NovaRenderSettings(width, width, exposure, ambient), importedTriangles) }
+                    runCatching { renderNovaStill(objects, NovaRenderSettings(width, width, exposure, ambient, fogDensity=fogDensity, shadowsEnabled=shadowsEnabled), importedTriangles) }
                         .onSuccess { rendered ->
                             bitmap = rendered
-                            status = "Rendered ${objects.count { it.visible }} visible NOVA objects and ${importedTriangles.size} imported GLB triangles at ${width}×${width}."
+                            status = "Rendered ${objects.count { it.visible }} visible NOVA objects and ${importedTriangles.size} imported GLB triangles at ${width}×${width} with depth fog ${fogDensity} and shadows ${if(shadowsEnabled) "on" else "off"}."
                         }
                         .onFailure { error -> status = "Render failed: ${error.message}" }
                 },
