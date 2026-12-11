@@ -78,10 +78,11 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
     fun readIndices(index:Int, vertexCount:Int):List<Int> {
         require(index in 0 until accessors.length()) { "Index accessor is invalid." }
         val accessor=accessors.getJSONObject(index)
-        require(accessor.optString("type")=="SCALAR") { "Index accessor must be SCALAR." }
+        require(accessor.optString("type")=="SCALAR" && !accessor.has("sparse")) { "Index accessor must be a non-sparse SCALAR." }
         val viewIndex=accessor.optInt("bufferView",-1)
         require(viewIndex in 0 until views.length()) { "Index accessor has no valid buffer view." }
         val view=views.getJSONObject(viewIndex)
+        require(view.optInt("buffer",0)==0) { "Only the embedded GLB index buffer is supported." }
         val component=accessor.optInt("componentType")
         val bytesPer=when(component){5121->1;5123->2;5125->4;else->error("Unsupported mesh index component type.")}
         val count=accessor.optInt("count",0)
