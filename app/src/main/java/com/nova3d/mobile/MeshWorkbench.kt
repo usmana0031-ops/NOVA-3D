@@ -303,6 +303,7 @@ fun MeshWorkbenchScreen() {
     var viewPitch by remember { mutableFloatStateOf(0.48f) }
     val context = LocalContext.current
     var pendingObj by remember { mutableStateOf("") }
+    var pendingGlb by remember { mutableStateOf<ByteArray?>(null) }
     var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
     var redo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
     var moveX by remember { mutableFloatStateOf(0f) }
@@ -335,6 +336,17 @@ fun MeshWorkbenchScreen() {
             message = if (result.isSuccess) "OBJ mesh saved successfully." else "OBJ save failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
         }
         pendingObj = ""
+    }
+    val saveGlb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")) { uri: Uri? ->
+        if (uri != null) {
+            val result = runCatching {
+                val stream = context.contentResolver.openOutputStream(uri) ?: error("Unable to open GLB destination.")
+                stream.use { it.write(pendingGlb ?: error("No GLB export is ready.")) }
+            }
+            message = if (result.isSuccess) "GLB exported • open Studio > Assets > Import GLB to view this edited mesh in Filament."
+                else "GLB export failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+        }
+        pendingGlb = null
     }
     fun apply(next: EditableMesh, label: String) {
         val errors=next.validate()
@@ -506,7 +518,15 @@ fun MeshWorkbenchScreen() {
             Text("OBJ text generated: ${mesh.toObj().lineSequence().count()} lines", style=MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick={ openObj.launch(arrayOf("text/*", "application/octet-stream", "model/obj")) },modifier=Modifier.fillMaxWidth()) { Text("Import OBJ mesh") }
             Button(onClick={ pendingObj=mesh.toObj(); saveObj.launch("nova_mesh.obj") },modifier=Modifier.fillMaxWidth()) { Text("Export mesh as OBJ") }
-            Text("This workbench currently edits its own polygon mesh. It is not yet connected to the Filament viewport or imported GLB node hierarchy.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.secondary)
+            Button(
+                onClick = {
+                    runCatching { exportEditableMeshToGlb(mesh, "NOVA Mesh Lab") }
+                        .onSuccess { pendingGlb = it; saveGlb.launch("nova_mesh_lab.glb") }
+                        .onFailure { message = "GLB export failed: ${it.message ?: "invalid mesh"}" }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Export editable mesh as GLB for Studio") }
+            Text("Mesh Lab → GLB → Studio / Assets → Filament viewport. Polygon topology, vertex positions and generated normals are preserved in the exported GLB.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.secondary)
         } }
     }
 }
