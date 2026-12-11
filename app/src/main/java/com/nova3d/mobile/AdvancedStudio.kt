@@ -209,8 +209,19 @@ internal data class NovaRigDocument(val bones:List<NovaBone>,val weights:Map<Int
         if(bones.isEmpty()) add("Rig has no bones.")
         if(bones.map{it.id}.distinct().size!=bones.size) add("Bone IDs must be unique.")
         if(bones.any{it.parentId!=null && bones.none{p->p.id==it.parentId}}) add("A bone references a missing parent.")
+        if(bones.count{it.parentId==null}!=1) add("Rig hierarchy must have exactly one root bone.")
+        if(bones.any{bone ->
+            val visited=mutableSetOf<String>()
+            var cursor:NovaBone?=bone
+            var cycle=false
+            while(cursor!=null) {
+                if(!visited.add(cursor.id)){cycle=true;break}
+                cursor=cursor.parentId?.let{id->bones.firstOrNull{it.id==id}}
+            }
+            cycle
+        }) add("Rig hierarchy contains a parent cycle.")
         if(bones.any{!it.x.isFinite()||!it.y.isFinite()||!it.z.isFinite()||!it.rotation.isFinite()}) add("Bone transforms must be finite.")
-        if(weights.values.flatten().any{it.boneId !in bones.map{b->b.id} || !it.weight.isFinite() || it.weight<0f}) add("Skin weights contain invalid influences.")
+        if(weights.keys.any{it<0} || weights.values.flatten().any{it.boneId !in bones.map{b->b.id} || !it.weight.isFinite() || it.weight<0f}) add("Skin weights contain invalid influences.")
     }
     fun normalizedWeights(vertex:Int):List<NovaInfluence> {
         val valid=weights[vertex].orEmpty().filter{it.boneId in bones.map{b->b.id} && it.weight>0f}
