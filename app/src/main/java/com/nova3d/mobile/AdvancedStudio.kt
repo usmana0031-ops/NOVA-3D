@@ -315,13 +315,17 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
             val minX=floor(min(a.first,min(b.first,c.first))).toInt().coerceIn(0,w-1);val maxX=ceil(max(a.first,max(b.first,c.first))).toInt().coerceIn(0,w-1)
             val minY=floor(min(a.second,min(b.second,c.second))).toInt().coerceIn(0,h-1);val maxY=ceil(max(a.second,max(b.second,c.second))).toInt().coerceIn(0,h-1)
             val denom=(b.second-c.second)*(a.first-c.first)+(c.first-b.first)*(a.second-c.second)
-            if(abs(denom)<1e-6f)continue
-            for(py in minY..maxY)for(px in minX..maxX){
-                val u=((b.second-c.second)*(px-a.first)+(c.first-b.first)*(py-a.second))/denom
-                val v=((c.second-a.second)*(px-a.first)+(a.first-c.first)*(py-a.second))/denom
-                val t=1f-u-v
-                if(u>=0f&&v>=0f&&t>=0f){val z=u*a.third+v*b.third+t*c.third;val idx=py*w+px
-                    if(z<depth[idx]){depth[idx]=z;pixels[idx]=color}}
+            if(abs(denom)>=1e-6f) {
+                for(py in minY..maxY) for(px in minX..maxX) {
+                    val u=((b.second-c.second)*(px-a.first)+(c.first-b.first)*(py-a.second))/denom
+                    val v=((c.second-a.second)*(px-a.first)+(a.first-c.first)*(py-a.second))/denom
+                    val t=1f-u-v
+                    if(u>=0f&&v>=0f&&t>=0f) {
+                        val z=u*a.third+v*b.third+t*c.third
+                        val idx=py*w+px
+                        if(z<depth[idx]) { depth[idx]=z; pixels[idx]=color }
+                    }
+                }
             }
         }}
     }
@@ -330,7 +334,7 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
 }
 
 @Composable
-fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
+internal fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
     var width by remember{mutableIntStateOf(1024)}
     var exposure by remember{mutableFloatStateOf(1f)}
     var ambient by remember{mutableFloatStateOf(.28f)}
@@ -357,7 +361,7 @@ fun NovaRenderStudioScreen(objects:List<ScenePrimitive>) {
 }
 
 @Composable
-fun AdvancedToolsScreen(objects: List<ScenePrimitive>) {
+internal fun AdvancedToolsScreen(objects: List<ScenePrimitive>) {
     var active by remember { mutableStateOf("UV / Texture") }
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex=listOf("UV / Texture","Rigging","Render").indexOf(active).coerceAtLeast(0)) {
