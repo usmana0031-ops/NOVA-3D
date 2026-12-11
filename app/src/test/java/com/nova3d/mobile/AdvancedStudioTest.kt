@@ -56,4 +56,20 @@ class AdvancedStudioTest {
         )
         assertTrue(rig.validate().any { it.contains("invalid influences") })
     }
+    @Test fun weightEditingKeepsInfluenceWithinValidRange() {
+        val rig = NovaRigDocument.humanoid().setWeight(2, "spine", 0.75f)
+        assertEquals(0.75f, rig.weights[2]!!.first { it.boneId == "spine" }.weight, 0.0001f)
+        assertTrue(rig.validate().isEmpty())
+    }
+
+    @Test fun twoBoneIkReturnsFiniteJointAngles() {
+        val result = solveNovaTwoBoneIk(0.5f, 0.6f, 0.65f, 0.65f)
+        assertTrue(result.rootDegrees.isFinite())
+        assertTrue(result.jointDegrees.isFinite())
+    }
+
+    @Test fun twoBoneIkRejectsInvalidBoneLengths() {
+        assertTrue(runCatching { solveNovaTwoBoneIk(0.2f, 0.3f, 0f, 0.5f) }.isFailure)
+    }
+
 }
