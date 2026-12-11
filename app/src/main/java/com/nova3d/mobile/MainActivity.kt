@@ -44,6 +44,10 @@ private val Panel = Color(0xFF141927)
 private val Violet = Color(0xFF9274FF)
 private val Cyan = Color(0xFF56D9E8)
 private val Muted = Color(0xFF929AAF)
+private val NovaMaterialPalette = listOf("#56D9E8", "#9274FF", "#FF6677", "#65D68A", "#FFC66D", "#E8EDF7", "#53657F", "#252B3B")
+private fun novaColor(hex: String): Color = runCatching {
+    Color(android.graphics.Color.parseColor(hex))
+}.getOrDefault(Cyan)
 
 private data class NovaProject(val id: String, val name: String, val snapshot: String = "", val updatedAt: Long = System.currentTimeMillis())
 
@@ -52,7 +56,8 @@ private data class ScenePrimitive(
     val x: Float = 0f, val y: Float = 0f, val z: Float = 0f,
     val rotation: Float = 0f, val scale: Float = 1f, val groupId: String? = null,
     val rotationX: Float = 0f, val rotationZ: Float = 0f,
-    val scaleX: Float = 1f, val scaleY: Float = 1f, val scaleZ: Float = 1f
+    val scaleX: Float = 1f, val scaleY: Float = 1f, val scaleZ: Float = 1f,
+    val colorHex: String = "#56D9E8"
 )
 
 private data class SceneHistorySnapshot(
@@ -658,7 +663,9 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         val p = Position(obj.x, obj.y, obj.z)
                         val r = Rotation(obj.rotationX, obj.rotation, obj.rotationZ)
                         val sc = Scale(obj.scale * obj.scaleX, obj.scale * obj.scaleY, obj.scale * obj.scaleZ)
-                        val material = if (isSelected) selectedMaterial else null
+                        val material = remember(engine, materialLoader, obj.colorHex) {
+                            materialLoader.createColorInstance(novaColor(obj.colorHex), metallic = 0.12f, roughness = 0.48f)
+                        }
                         if (obj.type == "sphere") {
                             SphereNode(
                                 position = p, rotation = r, scale = sc,
@@ -758,6 +765,20 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
             }
             if (selectedObject != null) {
                 Text("Editing ${selectedObjectIds.size} selected object(s) • ${selectedObject.name} is the reference", color = Color.White, fontSize = 11.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("MATERIAL COLOR", color = Muted, fontSize = 9.sp, letterSpacing = 1.2.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NovaMaterialPalette.forEach { hex ->
+                        Surface(
+                            onClick = { updateSelectedMany { it.copy(colorHex = hex) } },
+                            color = novaColor(hex),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.size(27.dp),
+                            border = if (selectedObject.colorHex.equals(hex, ignoreCase = true)) androidx.compose.foundation.BorderStroke(2.dp, Color.White) else null
+                        ) {}
+                    }
+                }
+                Text(selectedObject.colorHex.uppercase() + "  •  applies to selected objects", color = Muted, fontSize = 9.sp)
                 when (tool) {
                     "Move" -> {
                         AxisSlider("X", selectedObject.x, -3f, 3f) { v -> val d=v-selectedObject.x; updateSelectedMany { it.copy(x=(it.x+d).coerceIn(-3f,3f)) } }
@@ -985,7 +1006,8 @@ private fun loadSceneObjects(raw: String?): List<ScenePrimitive> = runCatching {
                 o.optDouble("x",0.0).toFloat(), o.optDouble("y",0.0).toFloat(), o.optDouble("z",0.0).toFloat(),
                 o.optDouble("rotation",0.0).toFloat(), o.optDouble("scale",1.0).toFloat(), o.optString("groupId").takeIf { it.isNotBlank() },
                 o.optDouble("rotationX",0.0).toFloat(), o.optDouble("rotationZ",0.0).toFloat(),
-                o.optDouble("scaleX",1.0).toFloat(), o.optDouble("scaleY",1.0).toFloat(), o.optDouble("scaleZ",1.0).toFloat())
+                o.optDouble("scaleX",1.0).toFloat(), o.optDouble("scaleY",1.0).toFloat(), o.optDouble("scaleZ",1.0).toFloat(),
+                o.optString("colorHex", "#56D9E8").takeIf { it.matches(Regex("#[0-9A-Fa-f]{6}")) } ?: "#56D9E8")
         }
     }
 }.getOrDefault(emptyList())
@@ -996,6 +1018,7 @@ private fun saveSceneObjects(objects: List<ScenePrimitive>): String = JSONArray(
         put("x",obj.x); put("y",obj.y); put("z",obj.z); put("rotation",obj.rotation); put("scale",obj.scale); put("groupId",obj.groupId ?: "")
         put("rotationX",obj.rotationX); put("rotationZ",obj.rotationZ)
         put("scaleX",obj.scaleX); put("scaleY",obj.scaleY); put("scaleZ",obj.scaleZ)
+        put("colorHex",obj.colorHex)
     }) }
 }.toString()
 
