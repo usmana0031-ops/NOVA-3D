@@ -98,7 +98,7 @@ internal class NovaCityGenerator {
   for(row in 0..s.depthBlocks){val z=(row-s.depthBlocks/2f)*step
    add("Road "+(row+1),"cube",0f,-.61f,z,w+step,.045f,1.45f,"#202735",.02f,.94f,"roads")
    var x=-w/2;var k=0;while(x<w/2){add("Road Marking "+row+"-"+k,"cube",x,-.579f,z,.62f,.012f,.055f,"#E9DFAE",0f,.8f,"markings");x+=1.45f;k++}}
-  for(col in 0..s.widthBlocks){val x=(col-s.widthBlocks/2f)*step-step/2f
+  for(col in 0..s.widthBlocks){val x=(col-s.widthBlocks/2f)*step
    add("Cross Street "+col,"cube",x,-.605f,0f,1.45f,.045f,d+step,"#202735",.02f,.94f,"roads")}
   val colors=if(night)listOf("#27334C","#343A62","#2B5265","#493B68") else listOf("#53657F","#9274FF","#56D9E8","#657C92")
   for(i in 0 until s.buildingCount){
