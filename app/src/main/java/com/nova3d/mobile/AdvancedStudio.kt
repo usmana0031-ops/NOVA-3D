@@ -161,6 +161,11 @@ internal data class NovaRigDocument(val bones:List<NovaBone>,val weights:Map<Int
         val sum=valid.sumOf{it.weight.toDouble()}.toFloat()
         return if(sum<=1e-8f) emptyList() else valid.map{it.copy(weight=it.weight/sum)}
     }
+    fun setWeight(vertex:Int,boneId:String,weight:Float):NovaRigDocument {
+        require(vertex in 0..100000 && bones.any{it.id==boneId} && weight.isFinite())
+        val current=weights[vertex].orEmpty().filterNot{it.boneId==boneId}
+        return copy(weights=weights+(vertex to (current+NovaInfluence(boneId,weight.coerceIn(0f,1f)))))
+    }
     fun toJson():String=JSONObject().put("format","nova-rig").put("version",1)
         .put("bones",JSONArray().apply{bones.forEach{put(JSONObject().put("id",it.id).put("name",it.name).put("parent",it.parentId).put("x",it.x).put("y",it.y).put("z",it.z).put("rotation",it.rotation))}})
         .put("weights",JSONObject().apply{weights.forEach{(vertex,list)->put(vertex.toString(),JSONArray().apply{list.forEach{put(JSONObject().put("bone",it.boneId).put("weight",it.weight))}})}}).toString(2)
@@ -181,11 +186,25 @@ internal data class NovaRigDocument(val bones:List<NovaBone>,val weights:Map<Int
     }
 }
 
+internal data class NovaIkSolution(val rootDegrees:Float,val jointDegrees:Float)
+internal fun solveNovaTwoBoneIk(targetX:Float,targetY:Float,upperLength:Float,lowerLength:Float):NovaIkSolution {
+    require(listOf(targetX,targetY,upperLength,lowerLength).all{it.isFinite()})
+    require(upperLength>0f && lowerLength>0f)
+    val distance=sqrt(targetX*targetX+targetY*targetY).coerceIn(abs(upperLength-lowerLength)+1e-4f,upperLength+lowerLength-1e-4f)
+    val targetAngle=atan2(targetY,targetX)
+    val rootCos=((upperLength*upperLength+distance*distance-lowerLength*lowerLength)/(2f*upperLength*distance)).coerceIn(-1f,1f)
+    val jointCos=((upperLength*upperLength+lowerLength*lowerLength-distance*distance)/(2f*upperLength*lowerLength)).coerceIn(-1f,1f)
+    return NovaIkSolution(Math.toDegrees((targetAngle-acos(rootCos)).toDouble()).toFloat(),Math.toDegrees((PI-acos(jointCos)).toDouble()).toFloat())
+}
+
 @Composable
 fun AdvancedRiggingScreen() {
     var rig by remember { mutableStateOf(NovaRigDocument.humanoid()) }
     var selected by remember { mutableStateOf("spine") }
-    var status by remember { mutableStateOf("Starter humanoid skeleton • edit bone poses and inspect normalized skin weights.") }
+    var selectedVertex by remember { mutableIntStateOf(0) }
+    var ikTargetX by remember { mutableFloatStateOf(.35f) }
+    var ikTargetY by remember { mutableFloatStateOf(.55f) }
+    var status by remember { mutableStateOf("Starter humanoid skeleton • edit bone poses, skin weights and two-bone IK.") }
     var pending by remember { mutableStateOf("") }
     val context= LocalContext.current
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri:Uri? ->
@@ -217,7 +236,22 @@ fun AdvancedRiggingScreen() {
             Text("SKIN WEIGHTS",style=MaterialTheme.typography.titleMedium)
             Text("Vertex 0 normalized influences: ${rig.normalizedWeights(0).joinToString { "${it.boneId}: ${"%.2f".format(it.weight)}" }}")
             Text("Total weighted vertices: ${rig.weights.size}")
-            Text("IK / skin deformation binding to imported GLB is not yet connected; this editor currently creates and validates NOVA rig data.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
+            Text("Selected vertex: $selectedVertex")
+            Slider(value=selectedVertex.toFloat(),onValueChange={selectedVertex=it.roundToInt().coerceIn(0,23)},valueRange=0f..23f,steps=22)
+            rig.bones.forEach { influenceBone ->
+                val weight=rig.weights[selectedVertex].orEmpty().firstOrNull{it.boneId==influenceBone.id}?.weight ?: 0f
+                Text("${influenceBone.name} weight: ${"%.2f".format(weight)}")
+                Slider(value=weight,onValueChange={v->rig=rig.setWeight(selectedVertex,influenceBone.id,v)})
+            }
+            Text("TWO-BONE IK SOLVER",style=MaterialTheme.typography.titleSmall)
+            Text("Target X: ${"%.2f".format(ikTargetX)}")
+            Slider(value=ikTargetX,onValueChange={ikTargetX=it},valueRange=-1.5f..1.5f)
+            Text("Target Y: ${"%.2f".format(ikTargetY)}")
+            Slider(value=ikTargetY,onValueChange={ikTargetY=it},valueRange=-1.5f..1.5f)
+            val ik=solveNovaTwoBoneIk(ikTargetX,ikTargetY,.65f,.65f)
+            Text("IK solution • shoulder ${ik.rootDegrees.toInt()}° • elbow ${ik.jointDegrees.toInt()}°")
+            OutlinedButton(onClick={rig=rig.copy(bones=rig.bones.map{when(it.id){"arm_l"->it.copy(rotation=ik.rootDegrees);"arm_r"->it.copy(rotation=ik.jointDegrees);else->it}});status="Two-bone IK pose applied to arm controls."},modifier=Modifier.fillMaxWidth()){Text("Apply IK to arm bones")}
+            Text("Rig data is NOVA-native; imported GLB skin binding and vertex deformation still need integration.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
             Button(onClick={val errors=rig.validate();status=if(errors.isEmpty()) "Rig validation passed • ${rig.bones.size} bones • ${rig.weights.size} weighted vertices." else errors.first()},modifier=Modifier.fillMaxWidth()){Text("Validate rig")}
             OutlinedButton(onClick={pending=rig.toJson();save.launch("nova_rig.json")},modifier=Modifier.fillMaxWidth()){Text("Export rig JSON")}
         } }
