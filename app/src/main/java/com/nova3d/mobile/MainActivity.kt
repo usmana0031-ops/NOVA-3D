@@ -1796,6 +1796,18 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                     AxisSlider("Node Rotate Y°", node.rotation.y, -180f, 180f) { value -> val r = node.rotation; node.rotation = Rotation(r.x, value, r.z); importedNodeRevision++ }
                     AxisSlider("Node Scale", node.scale.x, 0.1f, 4f) { value -> node.scale = Scale(value); importedNodeRevision++ }
                 }
+                if (importedModelRoot!!.materialVariantNames.isNotEmpty()) {
+                    Divider(color = Color(0xFF30394D))
+                    Text("GLTF MATERIAL VARIANTS", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        importedModelRoot!!.materialVariantNames.forEachIndexed { variantIndex, variantName ->
+                            OutlinedButton(
+                                onClick = { importedModelRoot?.modelInstance?.applyMaterialVariant(variantIndex) },
+                                contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp)
+                            ) { Text(variantName, fontSize = 9.sp, color = Cyan) }
+                        }
+                    }
+                }
                 if (importedModelRoot!!.animationCount > 0) {
                     Divider(color = Color(0xFF30394D))
                     Text("IMPORTED GLTF ANIMATION CLIPS • ${importedModelRoot!!.animationCount}", color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
