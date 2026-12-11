@@ -123,4 +123,32 @@ class AdvancedStudioTest {
         assertTrue(runCatching { mergeGlbScenes(byteArrayOf(1,2,3), fixtureGlb("addon")) }.isFailure)
     }
 
+    @Test fun importedNodeEditsAreWrittenToExportedGlbTrs() {
+        val edits = """[{"index":0,"name":"edited-root","px":1.25,"py":-2.0,"pz":0.5,"rx":0.0,"ry":90.0,"rz":0.0,"sx":2.0,"sy":1.5,"sz":0.75}]"""
+        val edited = applyImportedNodeEditsToGlb(fixtureGlb("edited-root"), edits)
+        val node = mergedJson(edited).getJSONArray("nodes").getJSONObject(0)
+        assertFalse(node.has("matrix"))
+        assertEquals(1.25, node.getJSONArray("translation").getDouble(0), 0.0001)
+        assertEquals(-2.0, node.getJSONArray("translation").getDouble(1), 0.0001)
+        assertEquals(2.0, node.getJSONArray("scale").getDouble(0), 0.0001)
+        assertEquals(1.5, node.getJSONArray("scale").getDouble(1), 0.0001)
+        assertEquals(0.75, node.getJSONArray("scale").getDouble(2), 0.0001)
+        assertEquals(kotlin.math.sqrt(0.5), node.getJSONArray("rotation").getDouble(1), 0.0001)
+        assertEquals(kotlin.math.sqrt(0.5), node.getJSONArray("rotation").getDouble(3), 0.0001)
+    }
+
+    @Test fun importedNodeEditNameMismatchDoesNotModifyOtherNode() {
+        val source = fixtureGlb("safe-root")
+        val edits = """[{"index":0,"name":"different-node","px":9.0,"py":9.0,"pz":9.0,"sx":3.0,"sy":3.0,"sz":3.0}]"""
+        val edited = applyImportedNodeEditsToGlb(source, edits)
+        val node = mergedJson(edited).getJSONArray("nodes").getJSONObject(0)
+        assertFalse(node.has("translation"))
+        assertFalse(node.has("scale"))
+    }
+
+    @Test fun importedNodeEmptyEditsPreserveOriginalBytes() {
+        val source = fixtureGlb("unchanged")
+        assertArrayEquals(source, applyImportedNodeEditsToGlb(source, "[]"))
+    }
+
 }
