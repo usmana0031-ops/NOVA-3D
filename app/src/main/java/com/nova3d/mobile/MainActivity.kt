@@ -942,6 +942,7 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
         applyHistorySnapshot(target)
     }
 
+    var importedNodeEditsJson by remember { mutableStateOf(prefs.getString("imported_node_edits", "[]") ?: "[]") }
     // Debounced auto-save: persist the current scene and project snapshot after edits settle.
     LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, cameraEyeX, cameraEyeY, cameraEyeZ, savedCameraEyeX, savedCameraEyeY, savedCameraEyeZ, modelUri, objects, projectName, lightEnabled, lightPower, animationFrames, animationEasing, importedNodeEditsJson) {
         autoSaveStatus = "Unsaved changes…"
@@ -985,7 +986,6 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
     var importedAnimationSpeed by remember { mutableFloatStateOf(1f) }
     var importedAnimationLoop by remember { mutableStateOf(true) }
     var importedNodeRevision by remember { mutableIntStateOf(0) }
-    var importedNodeEditsJson by remember { mutableStateOf(prefs.getString("imported_node_edits", "[]") ?: "[]") }
     LaunchedEffect(importedModelRoot, importedNodeEditsJson) {
         restoreImportedModelNodeEdits(importedModelRoot, importedNodeEditsJson)
     }
