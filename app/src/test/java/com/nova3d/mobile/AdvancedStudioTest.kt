@@ -151,4 +151,43 @@ class AdvancedStudioTest {
         assertArrayEquals(source, applyImportedNodeEditsToGlb(source, "[]"))
     }
 
+    private fun fixtureUvGlb(): ByteArray {
+        val json = """{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"TEXCOORD_0":0}}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":2,"type":"VEC2"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":16}],"buffers":[{"byteLength":16}]}"""
+        val raw = json.toByteArray(Charsets.UTF_8)
+        val jsonChunk = ByteArray((raw.size + 3) / 4 * 4) { 0x20.toByte() }
+        System.arraycopy(raw, 0, jsonChunk, 0, raw.size)
+        val binary = java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putFloat(0.25f).putFloat(0.5f).putFloat(1f).putFloat(0f).array()
+        val total = 12 + 8 + jsonChunk.size + 8 + binary.size
+        return java.nio.ByteBuffer.allocate(total).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            putInt(0x46546C67).putInt(2).putInt(total)
+            putInt(jsonChunk.size).putInt(0x4E4F534A).put(jsonChunk)
+            putInt(binary.size).putInt(0x004E4942).put(binary)
+        }.array()
+    }
+
+    private fun glbBinary(glb: ByteArray): ByteArray {
+        val input = java.nio.ByteBuffer.wrap(glb).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        input.position(12)
+        val jsonLength = input.int
+        input.int
+        input.position(input.position() + jsonLength)
+        val binaryLength = input.int
+        assertEquals(0x004E4942, input.int)
+        return ByteArray(binaryLength).also { input.get(it) }
+    }
+
+    @Test fun importedGlbUvTransformEditsTexcoordAccessorInPlace() {
+        val transformed = transformGlbUv0(fixtureUvGlb(), 2f, 0.5f, 0.1f, 0.2f)
+        val binary = java.nio.ByteBuffer.wrap(glbBinary(transformed)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(0.6f, binary.getFloat(0), 0.0001f)
+        assertEquals(0.45f, binary.getFloat(4), 0.0001f)
+        assertEquals(2.1f, binary.getFloat(8), 0.0001f)
+        assertEquals(0.2f, binary.getFloat(12), 0.0001f)
+    }
+
+    @Test fun importedGlbUvTransformRejectsModelsWithoutUvCoordinates() {
+        assertTrue(runCatching { transformGlbUv0(fixtureGlb("no-uv"), 1f, 1f, 0f, 0f) }.isFailure)
+    }
+
 }
