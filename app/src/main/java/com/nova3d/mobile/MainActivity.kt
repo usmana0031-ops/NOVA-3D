@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.sp
 import io.github.sceneview.SceneView
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberCameraNode
-import io.github.sceneview.rememberCameraManipulator
+import io.github.sceneview.gesture.CameraGestureDetector
 import io.github.sceneview.rememberModelInstance
 import io.github.sceneview.rememberModelLoader
 import io.github.sceneview.rememberMaterialLoader
@@ -753,10 +753,11 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         }
         val location = modelUri ?: "models/nova_starter.gltf"
         val cameraNode = rememberCameraNode(engine)
-        val cameraManipulator = rememberCameraManipulator(
-            orbitHomePosition = Position(cameraEyeX, cameraEyeY, cameraEyeZ),
-            key = cameraPresetVersion
-        )
+        val cameraManipulator = remember(cameraPresetVersion) {
+            CameraGestureDetector.DefaultCameraManipulator(
+                orbitHomePosition = Position(cameraEyeX, cameraEyeY, cameraEyeZ)
+            )
+        }
         key(location) {
             val instance = rememberModelInstance(engineModelLoader, location)
             val nodePosition = remember(x, y, z) { Position(x, y, z) }
