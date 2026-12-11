@@ -342,6 +342,13 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
         if (targets.isEmpty()) return
         objects = objects.map { if (it.id in targets) change(it) else it }
     }
+    // Use the geometric center of the full selection as the transform pivot.
+    val selectedPivot = objects.filter { it.id in expandedSelection() }.takeIf { it.isNotEmpty() }?.let { group ->
+        Triple(group.map { it.x }.average().toFloat(), group.map { it.y }.average().toFloat(), group.map { it.z }.average().toFloat())
+    }
+    val pivotX = selectedPivot?.first ?: selectedObject?.x ?: 0f
+    val pivotY = selectedPivot?.second ?: selectedObject?.y ?: 0f
+    val pivotZ = selectedPivot?.third ?: selectedObject?.z ?: 0f
     fun selectObjectGroup(id: String) {
         val tapped = objects.firstOrNull { it.id == id } ?: return
         val linkedIds = if (tapped.groupId == null) setOf(id)
@@ -455,21 +462,53 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                                         val step = if (transformSnapEnabled) 5f else 1f
                                         val turn = kotlin.math.round(degrees / step) * step
                                         gizmoRotateRemainder = degrees - turn
-                                        when (axis) {
-                                            "x" -> obj.copy(rotationX = (obj.rotationX + turn).coerceIn(-180f, 180f))
-                                            "y" -> obj.copy(rotation = (obj.rotation + turn).coerceIn(-180f, 180f))
-                                            else -> obj.copy(rotationZ = (obj.rotationZ + turn).coerceIn(-180f, 180f))
+                                        val radians = Math.toRadians(turn.toDouble())
+                                        val cosA = kotlin.math.cos(radians).toFloat()
+                                        val sinA = kotlin.math.sin(radians).toFloat()
+                                        val dx = obj.x - pivotX
+                                        val dy = obj.y - pivotY
+                                        val dz = obj.z - pivotZ
+                                        val rotated = when (axis) {
+                                            "x" -> obj.copy(
+                                                x = obj.x,
+                                                y = pivotY + dy * cosA - dz * sinA,
+                                                z = pivotZ + dy * sinA + dz * cosA,
+                                                rotationX = (obj.rotationX + turn).coerceIn(-180f, 180f)
+                                            )
+                                            "y" -> obj.copy(
+                                                x = pivotX + dx * cosA + dz * sinA,
+                                                y = obj.y,
+                                                z = pivotZ - dx * sinA + dz * cosA,
+                                                rotation = (obj.rotation + turn).coerceIn(-180f, 180f)
+                                            )
+                                            else -> obj.copy(
+                                                x = pivotX + dx * cosA - dy * sinA,
+                                                y = pivotY + dx * sinA + dy * cosA,
+                                                z = obj.z,
+                                                rotationZ = (obj.rotationZ + turn).coerceIn(-180f, 180f)
+                                            )
                                         }
+                                        rotated
                                     }
                                     "Scale" -> {
                                         val accumulated = amount + gizmoScaleRemainder
                                         val step = if (transformSnapEnabled) 0.1f else 0.01f
                                         val delta = kotlin.math.round(accumulated / step) * step
                                         gizmoScaleRemainder = accumulated - delta
+                                        val factor = (1f + delta).coerceIn(0.2f, 3f)
                                         when (axis) {
-                                            "x" -> obj.copy(scaleX = (obj.scaleX + delta).coerceIn(0.2f, 3f))
-                                            "y" -> obj.copy(scaleY = (obj.scaleY + delta).coerceIn(0.2f, 3f))
-                                            else -> obj.copy(scaleZ = (obj.scaleZ + delta).coerceIn(0.2f, 3f))
+                                            "x" -> obj.copy(
+                                                x = (pivotX + (obj.x - pivotX) * factor).coerceIn(-3f, 3f),
+                                                scaleX = (obj.scaleX * factor).coerceIn(0.2f, 3f)
+                                            )
+                                            "y" -> obj.copy(
+                                                y = (pivotY + (obj.y - pivotY) * factor).coerceIn(-3f, 3f),
+                                                scaleY = (obj.scaleY * factor).coerceIn(0.2f, 3f)
+                                            )
+                                            else -> obj.copy(
+                                                z = (pivotZ + (obj.z - pivotZ) * factor).coerceIn(-3f, 3f),
+                                                scaleZ = (obj.scaleZ * factor).coerceIn(0.2f, 3f)
+                                            )
                                         }
                                     }
                                     else -> obj
@@ -501,18 +540,18 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     val axisXMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFFFF6677)) }
                     val axisYMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF65D68A)) }
                     val axisZMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF63A8FF)) }
-                    SphereNode(radius = 0.105f, materialInstance = axisXMaterial, position = Position(obj.x + 0.72f, obj.y, obj.z), apply = { name = "nova_gizmo_rotate_x"; isEditable = true })
-                    SphereNode(radius = 0.105f, materialInstance = axisYMaterial, position = Position(obj.x, obj.y + 0.72f, obj.z), apply = { name = "nova_gizmo_rotate_y"; isEditable = true })
-                    SphereNode(radius = 0.105f, materialInstance = axisZMaterial, position = Position(obj.x, obj.y, obj.z + 0.72f), apply = { name = "nova_gizmo_rotate_z"; isEditable = true })
+                    SphereNode(radius = 0.105f, materialInstance = axisXMaterial, position = Position(pivotX + 0.72f, pivotY, pivotZ), apply = { name = "nova_gizmo_rotate_x"; isEditable = true })
+                    SphereNode(radius = 0.105f, materialInstance = axisYMaterial, position = Position(pivotX, pivotY + 0.72f, pivotZ), apply = { name = "nova_gizmo_rotate_y"; isEditable = true })
+                    SphereNode(radius = 0.105f, materialInstance = axisZMaterial, position = Position(pivotX, pivotY, pivotZ + 0.72f), apply = { name = "nova_gizmo_rotate_z"; isEditable = true })
                 }
                 if (selectedObject != null && tool == "Scale") {
                     val obj = selectedObject
                     val axisXMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFFFF6677)) }
                     val axisYMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF65D68A)) }
                     val axisZMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF63A8FF)) }
-                    CubeNode(position = Position(obj.x + 0.72f, obj.y, obj.z), scale = Scale(0.16f), materialInstance = axisXMaterial, apply = { name = "nova_gizmo_scale_x"; isEditable = true })
-                    CubeNode(position = Position(obj.x, obj.y + 0.72f, obj.z), scale = Scale(0.16f), materialInstance = axisYMaterial, apply = { name = "nova_gizmo_scale_y"; isEditable = true })
-                    CubeNode(position = Position(obj.x, obj.y, obj.z + 0.72f), scale = Scale(0.16f), materialInstance = axisZMaterial, apply = { name = "nova_gizmo_scale_z"; isEditable = true })
+                    CubeNode(position = Position(pivotX + 0.72f, pivotY, pivotZ), scale = Scale(0.16f), materialInstance = axisXMaterial, apply = { name = "nova_gizmo_scale_x"; isEditable = true })
+                    CubeNode(position = Position(pivotX, pivotY + 0.72f, pivotZ), scale = Scale(0.16f), materialInstance = axisYMaterial, apply = { name = "nova_gizmo_scale_y"; isEditable = true })
+                    CubeNode(position = Position(pivotX, pivotY, pivotZ + 0.72f), scale = Scale(0.16f), materialInstance = axisZMaterial, apply = { name = "nova_gizmo_scale_z"; isEditable = true })
                 }
                 if (selectedObject != null && tool == "Move") {
                     val obj = selectedObject
@@ -520,22 +559,22 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                     val axisYMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF65D68A)) }
                     val axisZMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF63A8FF)) }
                     CylinderNode(radius = 0.018f, height = 0.62f, materialInstance = axisXMaterial,
-                        position = Position(obj.x + 0.32f, obj.y, obj.z), rotation = Rotation(0f, 0f, 90f),
+                        position = Position(pivotX + 0.32f, pivotY, pivotZ), rotation = Rotation(0f, 0f, 90f),
                         apply = { name = "nova_gizmo_x"; isEditable = true })
                     ConeNode(radius = 0.055f, height = 0.16f, materialInstance = axisXMaterial,
-                        position = Position(obj.x + 0.72f, obj.y, obj.z), rotation = Rotation(0f, 0f, -90f),
+                        position = Position(pivotX + 0.72f, pivotY, pivotZ), rotation = Rotation(0f, 0f, -90f),
                         apply = { name = "nova_gizmo_x"; isEditable = true })
                     CylinderNode(radius = 0.018f, height = 0.62f, materialInstance = axisYMaterial,
-                        position = Position(obj.x, obj.y + 0.32f, obj.z),
+                        position = Position(pivotX, pivotY + 0.32f, pivotZ),
                         apply = { name = "nova_gizmo_y"; isEditable = true })
                     ConeNode(radius = 0.055f, height = 0.16f, materialInstance = axisYMaterial,
-                        position = Position(obj.x, obj.y + 0.72f, obj.z),
+                        position = Position(pivotX, pivotY + 0.72f, pivotZ),
                         apply = { name = "nova_gizmo_y"; isEditable = true })
                     CylinderNode(radius = 0.018f, height = 0.62f, materialInstance = axisZMaterial,
-                        position = Position(obj.x, obj.y, obj.z + 0.32f), rotation = Rotation(90f, 0f, 0f),
+                        position = Position(pivotX, pivotY, pivotZ + 0.32f), rotation = Rotation(90f, 0f, 0f),
                         apply = { name = "nova_gizmo_z"; isEditable = true })
                     ConeNode(radius = 0.055f, height = 0.16f, materialInstance = axisZMaterial,
-                        position = Position(obj.x, obj.y, obj.z + 0.72f), rotation = Rotation(90f, 0f, 0f),
+                        position = Position(pivotX, pivotY, pivotZ + 0.72f), rotation = Rotation(90f, 0f, 0f),
                         apply = { name = "nova_gizmo_z"; isEditable = true })
                 }
                 objects.forEach { obj ->
