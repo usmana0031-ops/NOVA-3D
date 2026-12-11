@@ -23,6 +23,13 @@ class EditableMeshTest {
         assertEquals(8,mesh.vertices.size)
         assertEquals(6,mesh.faces.size)
     }
+    @Test fun validationRejectsNonManifoldEdges() {
+        val mesh = EditableMesh(
+            listOf(MeshPoint(0f,0f,0f), MeshPoint(1f,0f,0f), MeshPoint(0f,1f,0f), MeshPoint(0f,-1f,0f), MeshPoint(0f,0f,1f)),
+            listOf(MeshPolygon(listOf(0,1,2)), MeshPolygon(listOf(1,0,3)), MeshPolygon(listOf(0,1,4)))
+        )
+        assertTrue(mesh.validate().any { it.contains("non-manifold edge") })
+    }
     @Test fun extrusionCreatesTopAndSideFaces() {
         val mesh=EditableMesh.cube().extrudeFace(1,.5f)
         assertTrue(mesh.validate().isEmpty())
