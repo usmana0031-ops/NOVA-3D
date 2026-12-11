@@ -26,6 +26,9 @@ import io.github.sceneview.SceneView
 import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberModelInstance
 import io.github.sceneview.rememberModelLoader
+import io.github.sceneview.math.Position
+import io.github.sceneview.math.Rotation
+import io.github.sceneview.math.Scale
 
 private val Ink = Color(0xFF090B13)
 private val Panel = Color(0xFF141927)
@@ -127,96 +130,131 @@ private fun Nova3DApp() {
 
 @Composable
 private fun StudioScreen(modelUri: String?, onImport: () -> Unit) {
+    var tool by remember { mutableStateOf("Move") }
+    var x by remember { mutableFloatStateOf(0f) }
+    var y by remember { mutableFloatStateOf(0f) }
+    var z by remember { mutableFloatStateOf(0f) }
+    var rx by remember { mutableFloatStateOf(0f) }
+    var ry by remember { mutableFloatStateOf(0f) }
+    var rz by remember { mutableFloatStateOf(0f) }
+    var uniformScale by remember { mutableFloatStateOf(1f) }
+
     Text("3D WORKSPACE", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text("Scene Editor", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text("ORBIT  •  PINCH ZOOM", color = Cyan, fontSize = 9.sp)
+        Text("ORBIT • PINCH ZOOM", color = Cyan, fontSize = 9.sp)
     }
     Spacer(Modifier.height(12.dp))
 
-    Box(
-        Modifier.fillMaxWidth().height(310.dp).clip(RoundedCornerShape(22.dp))
-            .background(Color(0xFF111827))
-    ) {
+    Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF111827))) {
         val engine = rememberEngine()
         val engineModelLoader = rememberModelLoader(engine)
         val location = modelUri ?: "models/nova_starter.gltf"
         key(location) {
             val instance = rememberModelInstance(engineModelLoader, location)
-            SceneView(
-                modifier = Modifier.fillMaxSize(),
-                engine = engine,
-                modelLoader = engineModelLoader
-            ) {
-                instance?.let { ModelNode(modelInstance = it, scaleToUnits = 2.2f) }
+            val nodePosition = remember(x, y, z) { Position(x, y, z) }
+            val nodeRotation = remember(rx, ry, rz) { Rotation(rx, ry, rz) }
+            val nodeScale = remember(uniformScale) { Scale(uniformScale) }
+            SceneView(modifier = Modifier.fillMaxSize(), engine = engine, modelLoader = engineModelLoader) {
+                instance?.let {
+                    ModelNode(
+                        modelInstance = it,
+                        position = nodePosition,
+                        rotation = nodeRotation,
+                        scale = nodeScale,
+                        isEditable = true
+                    )
+                }
             }
             if (instance == null) {
-                Column(
-                    Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = Cyan, strokeWidth = 2.dp, modifier = Modifier.size(25.dp))
                     Spacer(Modifier.height(9.dp))
                     Text(if (modelUri == null) "Loading NOVA starter scene…" else "Loading imported model…", color = Color.White, fontSize = 11.sp)
                 }
             }
         }
-        Surface(
-            Modifier.align(Alignment.TopStart).padding(10.dp),
-            color = Color(0xAA090B13), shape = RoundedCornerShape(8.dp)
-        ) {
+        Surface(Modifier.align(Alignment.TopStart).padding(10.dp), color = Color(0xAA090B13), shape = RoundedCornerShape(8.dp)) {
             Text("LIVE VIEWPORT", Modifier.padding(horizontal = 9.dp, vertical = 6.dp), color = Cyan, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
     }
 
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        ToolCard("Select", Icons.Default.TouchApp, Modifier.weight(1f), true)
-        ToolCard("Move", Icons.Default.OpenWith, Modifier.weight(1f))
-        ToolCard("Rotate", Icons.Default.Refresh, Modifier.weight(1f))
-        ToolCard("Scale", Icons.Default.AspectRatio, Modifier.weight(1f))
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        listOf("Move" to Icons.Default.OpenWith, "Rotate" to Icons.Default.Refresh, "Scale" to Icons.Default.AspectRatio).forEach { (name, icon) ->
+            Surface(
+                modifier = Modifier.weight(1f),
+                onClick = { tool = name },
+                color = if (tool == name) Violet.copy(alpha = .24f) else Panel,
+                shape = RoundedCornerShape(11.dp)
+            ) {
+                Column(Modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(icon, null, tint = if (tool == name) Cyan else Muted, modifier = Modifier.size(19.dp))
+                    Text(name, color = if (tool == name) Color.White else Muted, fontSize = 10.sp)
+                }
+            }
+        }
     }
-    Spacer(Modifier.height(13.dp))
-    Button(
-        onClick = onImport,
-        modifier = Modifier.fillMaxWidth().height(50.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Violet)
-    ) {
+    Spacer(Modifier.height(10.dp))
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("$tool TRANSFORM", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                TextButton(onClick = { x=0f; y=0f; z=0f; rx=0f; ry=0f; rz=0f; uniformScale=1f }) {
+                    Text("Reset", color = Violet, fontSize = 11.sp)
+                }
+            }
+            when (tool) {
+                "Move" -> {
+                    AxisSlider("X", x, -3f, 3f) { x = it }
+                    AxisSlider("Y", y, -3f, 3f) { y = it }
+                    AxisSlider("Z", z, -3f, 3f) { z = it }
+                }
+                "Rotate" -> {
+                    AxisSlider("X°", rx, -180f, 180f) { rx = it }
+                    AxisSlider("Y°", ry, -180f, 180f) { ry = it }
+                    AxisSlider("Z°", rz, -180f, 180f) { rz = it }
+                }
+                else -> AxisSlider("Uniform", uniformScale, 0.2f, 4f) { uniformScale = it }
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Button(onClick = onImport, modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet)) {
         Icon(Icons.Default.FileOpen, null)
         Spacer(Modifier.width(8.dp))
-        Text("Import 3D Model  •  GLB / glTF", fontWeight = FontWeight.Bold)
+        Text("Import 3D Model • GLB / glTF", fontWeight = FontWeight.Bold)
     }
-    Spacer(Modifier.height(13.dp))
-    Text("SCENE OBJECTS", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
-    Spacer(Modifier.height(7.dp))
+    Spacer(Modifier.height(10.dp))
+    Text("SCENE OBJECT", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+    Spacer(Modifier.height(6.dp))
     Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.ViewInAr, tint = Violet, contentDescription = null)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (modelUri == null) "NOVA Starter Scene" else "Imported 3D Asset", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (modelUri == null) "Primitive mesh • PBR material" else "Device document • GLB / glTF", color = Muted, fontSize = 10.sp)
+                Text("Whole-model transforms • X/Y/Z controls", color = Muted, fontSize = 10.sp)
             }
             Icon(Icons.Default.CheckCircle, tint = Cyan, contentDescription = "Loaded")
         }
     }
-    Spacer(Modifier.height(8.dp))
-    Text("Drag to orbit • Pinch to zoom • Two-finger pan", color = Muted, fontSize = 10.sp)
+    Spacer(Modifier.height(6.dp))
+    Text("Drag to orbit • Pinch to zoom • Transform sliders edit the loaded model", color = Muted, fontSize = 10.sp)
 }
 
 @Composable
-private fun ToolCard(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, active: Boolean = false) {
-    Surface(
-        modifier = modifier,
-        color = if (active) Violet.copy(alpha = .2f) else Panel,
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(Modifier.padding(vertical = 11.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = if (active) Cyan else Muted, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.height(5.dp))
-            Text(title, color = if (active) Color.White else Muted, fontSize = 10.sp)
-        }
+private fun AxisSlider(label: String, value: Float, min: Float, max: Float, onValue: (Float) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = Muted, fontSize = 11.sp, modifier = Modifier.width(38.dp))
+        Slider(
+            value = value.coerceIn(min, max),
+            onValueChange = onValue,
+            valueRange = min..max,
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(thumbColor = Cyan, activeTrackColor = Violet, inactiveTrackColor = Color(0xFF343B4E))
+        )
+        Text(String.format(java.util.Locale.US, "%.2f", value), color = Color.White, fontSize = 10.sp, modifier = Modifier.width(43.dp))
     }
 }
 
