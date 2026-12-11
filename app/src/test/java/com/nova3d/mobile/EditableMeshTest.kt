@@ -116,6 +116,20 @@ class EditableMeshTest {
         val source = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 8"
         assertTrue(runCatching { EditableMesh.fromObj(source) }.isFailure)
     }
+    @Test fun transformMovesRotatesAndScalesMeshWithoutBreakingTopology() {
+        val source = EditableMesh.cube()
+        val moved = source.transform(translateX=2f, translateY=-1f, rotateYDegrees=90f, uniformScale=2f)
+        assertTrue(moved.validate().isEmpty())
+        assertClosedManifold(moved)
+        val originalCenter = source.vertices.reduce { a,b -> a+b } * (1f/source.vertices.size)
+        val movedCenter = moved.vertices.reduce { a,b -> a+b } * (1f/moved.vertices.size)
+        assertEquals(originalCenter.x + 2f, movedCenter.x, 0.0001f)
+        assertEquals(originalCenter.y - 1f, movedCenter.y, 0.0001f)
+    }
+    @Test fun transformRejectsNonFiniteValuesAndZeroScale() {
+        assertTrue(runCatching { EditableMesh.cube().transform(translateX=Float.NaN) }.isFailure)
+        assertTrue(runCatching { EditableMesh.cube().transform(uniformScale=0f) }.isFailure)
+    }
     @Test fun objExportHasVerticesAndFaces() {
         val obj=EditableMesh.cube().toObj()
         assertTrue(obj.contains("v "))
