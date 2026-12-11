@@ -418,8 +418,15 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         }
                     },
                     onMove = { detector, _, node ->
-                        val axis = node?.name?.removePrefix("nova_gizmo_")
-                        if (axis in setOf("x", "y", "z") && tool == "Move") {
+                        val handle = node?.name.orEmpty()
+                        val axis = handle.substringAfterLast("_")
+                        val mode = when {
+                            handle.startsWith("nova_gizmo_rotate_") -> "Rotate"
+                            handle.startsWith("nova_gizmo_scale_") -> "Scale"
+                            handle.startsWith("nova_gizmo_") -> "Move"
+                            else -> ""
+                        }
+                        if (axis in setOf("x", "y", "z") && mode == tool) {
                             val totalX = detector.lastDistanceX ?: 0f
                             val totalY = detector.lastDistanceY ?: 0f
                             val deltaX = totalX - gizmoLastX
@@ -427,15 +434,37 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                             gizmoLastX = totalX
                             gizmoLastY = totalY
                             val amount = when (axis) {
-                                "x" -> deltaX / 150f
-                                "y" -> -deltaY / 150f
-                                else -> deltaX / 150f
+                                "x" -> (deltaX - deltaY * 0.25f) / 150f
+                                "y" -> (-deltaY) / 150f
+                                else -> (deltaX + deltaY * 0.25f) / 150f
                             }
                             updateSelectedMany { obj ->
-                                when (axis) {
-                                    "x" -> obj.copy(x = snapped((obj.x + amount).coerceIn(-3f, 3f)))
-                                    "y" -> obj.copy(y = snapped((obj.y + amount).coerceIn(-3f, 3f)))
-                                    else -> obj.copy(z = snapped((obj.z + amount).coerceIn(-3f, 3f)))
+                                when (mode) {
+                                    "Move" -> when (axis) {
+                                        "x" -> obj.copy(x = snapped((obj.x + amount).coerceIn(-3f, 3f)))
+                                        "y" -> obj.copy(y = snapped((obj.y + amount).coerceIn(-3f, 3f)))
+                                        else -> obj.copy(z = snapped((obj.z + amount).coerceIn(-3f, 3f)))
+                                    }
+                                    "Rotate" -> {
+                                        val degrees = amount * 180f
+                                        val step = if (transformSnapEnabled) 5f else 1f
+                                        val turn = kotlin.math.round(degrees / step) * step
+                                        when (axis) {
+                                            "x" -> obj.copy(rotationX = (obj.rotationX + turn).coerceIn(-180f, 180f))
+                                            "y" -> obj.copy(rotation = (obj.rotation + turn).coerceIn(-180f, 180f))
+                                            else -> obj.copy(rotationZ = (obj.rotationZ + turn).coerceIn(-180f, 180f))
+                                        }
+                                    }
+                                    "Scale" -> {
+                                        val step = if (transformSnapEnabled) 0.1f else 0.01f
+                                        val delta = kotlin.math.round(amount / step) * step
+                                        when (axis) {
+                                            "x" -> obj.copy(scaleX = (obj.scaleX + delta).coerceIn(0.2f, 3f))
+                                            "y" -> obj.copy(scaleY = (obj.scaleY + delta).coerceIn(0.2f, 3f))
+                                            else -> obj.copy(scaleZ = (obj.scaleZ + delta).coerceIn(0.2f, 3f))
+                                        }
+                                    }
+                                    else -> obj
                                 }
                             }
                         }
@@ -456,6 +485,24 @@ private fun StudioScreen(modelUri: String?, projectName: String, onSaveProject: 
                         scale = nodeScale,
                         isEditable = true
                     )
+                }
+                if (selectedObject != null && tool == "Rotate") {
+                    val obj = selectedObject
+                    val axisXMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFFFF6677)) }
+                    val axisYMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF65D68A)) }
+                    val axisZMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF63A8FF)) }
+                    SphereNode(radius = 0.105f, materialInstance = axisXMaterial, position = Position(obj.x + 0.72f, obj.y, obj.z), apply = { name = "nova_gizmo_rotate_x"; isEditable = true })
+                    SphereNode(radius = 0.105f, materialInstance = axisYMaterial, position = Position(obj.x, obj.y + 0.72f, obj.z), apply = { name = "nova_gizmo_rotate_y"; isEditable = true })
+                    SphereNode(radius = 0.105f, materialInstance = axisZMaterial, position = Position(obj.x, obj.y, obj.z + 0.72f), apply = { name = "nova_gizmo_rotate_z"; isEditable = true })
+                }
+                if (selectedObject != null && tool == "Scale") {
+                    val obj = selectedObject
+                    val axisXMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFFFF6677)) }
+                    val axisYMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF65D68A)) }
+                    val axisZMaterial = remember(engine, materialLoader) { materialLoader.createColorInstance(Color(0xFF63A8FF)) }
+                    CubeNode(position = Position(obj.x + 0.72f, obj.y, obj.z), scale = Scale(0.16f), materialInstance = axisXMaterial, apply = { name = "nova_gizmo_scale_x"; isEditable = true })
+                    CubeNode(position = Position(obj.x, obj.y + 0.72f, obj.z), scale = Scale(0.16f), materialInstance = axisYMaterial, apply = { name = "nova_gizmo_scale_y"; isEditable = true })
+                    CubeNode(position = Position(obj.x, obj.y, obj.z + 0.72f), scale = Scale(0.16f), materialInstance = axisZMaterial, apply = { name = "nova_gizmo_scale_z"; isEditable = true })
                 }
                 if (selectedObject != null && tool == "Move") {
                     val obj = selectedObject
