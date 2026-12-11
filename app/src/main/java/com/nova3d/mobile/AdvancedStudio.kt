@@ -297,6 +297,8 @@ fun AdvancedRiggingScreen() {
     var pending by remember { mutableStateOf("") }
     var importedRigGlb by remember { mutableStateOf<ByteArray?>(null) }
     var pendingRigGlb by remember { mutableStateOf<ByteArray?>(null) }
+    var rigFrame by remember { mutableIntStateOf(0) }
+    var rigKeyframes by remember { mutableStateOf(emptyList<NovaRigKeyframe>()) }
     val context= LocalContext.current
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri:Uri? ->
         if(uri!=null) runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(pending.toByteArray())}?:error("Cannot open rig destination.")}.onSuccess{status="Rig JSON exported."}.onFailure{status="Rig export failed: ${it.message}"}
@@ -334,13 +336,13 @@ fun AdvancedRiggingScreen() {
             OutlinedButton(onClick={openRigGlb.launch(arrayOf("model/gltf-binary","application/octet-stream"))},modifier=Modifier.fillMaxWidth()) { Text("Import GLB for rigging") }
             Button(
                 onClick={
-                    runCatching { attachNovaRigToGlb(importedRigGlb ?: error("Import a GLB first."),rig) }
-                        .onSuccess { pendingRigGlb=it; status="NOVA skeleton, JOINTS_0, WEIGHTS_0 and inverse bind matrices attached to imported GLB." }
+                    runCatching { attachNovaRigToGlb(importedRigGlb ?: error("Import a GLB first."),rig,rigKeyframes) }
+                        .onSuccess { pendingRigGlb=it; status="NOVA skeleton, skin weights, inverse bind matrices and ${rigKeyframes.size} animation key(s) attached to imported GLB." }
                         .onFailure { status="GLB skin binding failed: ${it.message}" }
                 },
                 enabled=importedRigGlb!=null,
                 modifier=Modifier.fillMaxWidth()
-            ) { Text("Bind rig to imported GLB") }
+            ) { Text("Bind rig + animation to imported GLB") }
             OutlinedButton(onClick={pendingRigGlb?.let{saveRigGlb.launch("nova_rigged_model.glb")} ?: run{status="Bind a rig before exporting."}},enabled=pendingRigGlb!=null,modifier=Modifier.fillMaxWidth()) { Text("Export rigged GLB") }
             Text("Supported: embedded GLB, FLOAT POSITION accessors and mesh primitives sharing one vertex count.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
         } }
@@ -361,6 +363,27 @@ fun AdvancedRiggingScreen() {
             Slider(value=bone.x,onValueChange={v->rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(x=v)else it})},valueRange=-2f..2f)
             Text("Local Y: ${"%.2f".format(bone.y)}")
             Slider(value=bone.y,onValueChange={v->rig=rig.copy(bones=rig.bones.map{if(it.id==selected)it.copy(y=v)else it})},valueRange=-2f..2f)
+        } }
+        Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("BONE ANIMATION TIMELINE",style=MaterialTheme.typography.titleMedium)
+            Text("Frame: $rigFrame • 30 FPS export")
+            Slider(value=rigFrame.toFloat(),onValueChange={rigFrame=it.roundToInt().coerceIn(0,120)},valueRange=0f..120f,steps=119)
+            Text("Selected bone: ${bone?.name ?: selected} • rotation: ${bone?.rotation?.toInt() ?: 0}°",style=MaterialTheme.typography.bodySmall)
+            Button(
+                onClick={
+                    val current=bone ?: return@Button
+                    rigKeyframes=rigKeyframes.filterNot{it.boneId==current.id && it.frame==rigFrame} + NovaRigKeyframe(current.id,rigFrame,current.rotation)
+                    status="Recorded ${current.name} rotation at frame $rigFrame."
+                },
+                enabled=bone!=null,
+                modifier=Modifier.fillMaxWidth()
+            ) { Text("Record selected bone keyframe") }
+            OutlinedButton(
+                onClick={rigKeyframes=rigKeyframes.filterNot{it.boneId==selected && it.frame==rigFrame};status="Removed selected bone key at frame $rigFrame."},
+                enabled=rigKeyframes.any{it.boneId==selected && it.frame==rigFrame},
+                modifier=Modifier.fillMaxWidth()
+            ) { Text("Delete key at current frame") }
+            Text("Animation keys: ${rigKeyframes.size} • glTF LINEAR rotation tracks",style=MaterialTheme.typography.bodySmall)
         } }
         Card { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Text("SKIN WEIGHTS",style=MaterialTheme.typography.titleMedium)
