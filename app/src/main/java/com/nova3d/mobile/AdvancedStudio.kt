@@ -230,6 +230,29 @@ internal fun evaluateNovaRigPose(bones:List<NovaBone>, keyframes:List<NovaRigKey
 }
 
 internal data class NovaRigKeyframe(val boneId:String,val frame:Int,val rotation:Float)
+
+internal data class NovaRigProjectBundle(val rig:NovaRigDocument,val keyframes:List<NovaRigKeyframe>)
+internal fun serializeNovaRigProject(rig:NovaRigDocument,keyframes:List<NovaRigKeyframe>):String {
+    require(rig.validate().isEmpty()) { rig.validate().joinToString() }
+    require(keyframes.all { key -> key.boneId in rig.bones.map { it.id } && key.frame in 0..120 && key.rotation.isFinite() }) { "Animation keys contain an invalid bone, frame or rotation." }
+    return JSONObject().put("format","nova-rig-project").put("version",1)
+        .put("rig",JSONObject(rig.toJson()))
+        .put("keyframes",JSONArray().apply { keyframes.sortedWith(compareBy<NovaRigKeyframe>{it.frame}.thenBy{it.boneId}).forEach { put(JSONObject().put("bone",it.boneId).put("frame",it.frame).put("rotation",it.rotation)) } })
+        .toString(2)
+}
+internal fun parseNovaRigProject(raw:String):NovaRigProjectBundle {
+    val root=JSONObject(raw)
+    if(root.optString("format")=="nova-rig") return NovaRigProjectBundle(NovaRigDocument.fromJson(raw),emptyList())
+    require(root.optString("format")=="nova-rig-project" && root.optInt("version") == 1) { "File is not a supported NOVA rig project." }
+    val rig=NovaRigDocument.fromJson(root.getJSONObject("rig").toString())
+    val keys=root.optJSONArray("keyframes") ?: JSONArray()
+    val keyframes=(0 until keys.length()).map { i ->
+        val key=keys.getJSONObject(i)
+        NovaRigKeyframe(key.getString("bone"),key.getInt("frame"),key.getDouble("rotation").toFloat())
+    }
+    require(keyframes.all { it.boneId in rig.bones.map { bone -> bone.id } && it.frame in 0..120 && it.rotation.isFinite() }) { "Rig project contains invalid animation keys." }
+    return NovaRigProjectBundle(rig,keyframes)
+}
 internal fun evaluateNovaRigRotation(boneId:String,keyframes:List<NovaRigKeyframe>,frame:Int):Float? {
     val keys=keyframes.filter{it.boneId==boneId}.sortedBy{it.frame}
     if(keys.isEmpty()) return null
@@ -349,7 +372,7 @@ fun AdvancedRiggingScreen() {
         if(uri!=null) runCatching{context.contentResolver.openOutputStream(uri)?.use{it.write(pending.toByteArray())}?:error("Cannot open rig destination.")}.onSuccess{status="Rig JSON exported."}.onFailure{status="Rig export failed: ${it.message}"}
     }
     val openRig=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
-        if(uri!=null) runCatching{context.contentResolver.openInputStream(uri)?.use{NovaRigDocument.fromJson(String(it.readBytes(),Charsets.UTF_8))}?:error("Cannot read rig file.")}.onSuccess{rig=it;selected=it.bones.first().id;status="Rig document imported and validated."}.onFailure{status="Rig import failed: ${it.message}"}
+        if(uri!=null) runCatching{context.contentResolver.openInputStream(uri)?.use{parseNovaRigProject(String(it.readBytes(),Charsets.UTF_8))}?:error("Cannot read rig project.")}.onSuccess{bundle->rig=bundle.rig;rigKeyframes=bundle.keyframes;rigFrame=0;playing=false;selected=bundle.rig.bones.first().id;status="Rig project imported • ${bundle.rig.bones.size} bones • ${bundle.keyframes.size} animation keys."}.onFailure{status="Rig project import failed: ${it.message}"}
     }
     val openRigGlb=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri:Uri? ->
         if(uri!=null) runCatching {
@@ -475,7 +498,7 @@ fun AdvancedRiggingScreen() {
             OutlinedButton(onClick={rig=rig.copy(bones=rig.bones.map{when(it.id){"arm_l"->it.copy(rotation=ik.rootDegrees);"arm_r"->it.copy(rotation=ik.jointDegrees);else->it}});status="Two-bone IK pose applied to arm controls."},modifier=Modifier.fillMaxWidth()){Text("Apply IK to arm bones")}
             Text("Rig pose preview and 30 FPS keyframe playback are available here; exported GLB carries JOINTS_0 / WEIGHTS_0 and rotation animation.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
             Button(onClick={val errors=rig.validate();status=if(errors.isEmpty()) "Rig validation passed • ${rig.bones.size} bones • ${rig.weights.size} weighted vertices." else errors.first()},modifier=Modifier.fillMaxWidth()){Text("Validate rig")}
-            OutlinedButton(onClick={pending=rig.toJson();save.launch("nova_rig.json")},modifier=Modifier.fillMaxWidth()){Text("Export rig JSON")}
+            OutlinedButton(onClick={pending=serializeNovaRigProject(rig,rigKeyframes);save.launch("nova_rig_project.json")},modifier=Modifier.fillMaxWidth()){Text("Export rig + animation project JSON")}
         } }
         Text(status,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.secondary)
     }
