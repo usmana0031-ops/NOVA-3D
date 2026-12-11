@@ -595,6 +595,7 @@ private fun Nova3DApp() {
             .putString("objects_json", "[]")
             .putString("animation_json", "[]")
             .putString("animation_easing", "Linear")
+            .putString("imported_node_edits", "[]")
             .apply()
         modelUri = null
 
@@ -621,6 +622,7 @@ private fun Nova3DApp() {
                 .putString("objects_json", snapshot.optString("objects_json", "[]"))
                 .putString("animation_json", snapshot.optString("animation_json", "[]"))
                 .putString("animation_easing", snapshot.optString("animation_easing", "Linear"))
+                .putString("imported_node_edits", snapshot.optString("imported_node_edits", "[]"))
                 .apply()
             modelUri = uri
         }
