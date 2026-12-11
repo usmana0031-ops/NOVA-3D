@@ -1798,7 +1798,8 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
                 if (modelUri.isNullOrBlank()) novaScene else {
                     val importedBytes = context.contentResolver.openInputStream(Uri.parse(modelUri))
                         ?.use { it.readBytes() } ?: error("Could not read the imported model for scene export.")
-                    mergeGlbScenes(importedBytes, novaScene)
+                    val editedImportedBytes = applyImportedNodeEditsToGlb(importedBytes, importedNodeEditsJson)
+                    mergeGlbScenes(editedImportedBytes, novaScene)
                 }
             })
         },
