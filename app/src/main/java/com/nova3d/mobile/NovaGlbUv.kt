@@ -55,8 +55,11 @@ internal fun transformGlbUv0(
             require(stride >= 8) { "UV buffer stride is invalid." }
             val start = view.optInt("byteOffset", 0) + accessor.optInt("byteOffset", 0)
             val count = accessor.optInt("count", 0)
-            require(start >= 0 && count > 0 && start.toLong() + (count - 1L) * stride + 8L <= binary.size) {
-                "UV accessor data exceeds the GLB binary buffer."
+            val viewStart = view.optInt("byteOffset", 0)
+            val viewEnd = viewStart.toLong() + view.optInt("byteLength", 0).toLong()
+            val dataEnd = start.toLong() + (count - 1L) * stride + 8L
+            require(start >= viewStart && count > 0 && dataEnd <= viewEnd && dataEnd <= binary.size) {
+                "UV accessor data exceeds its GLB buffer view."
             }
             val data = ByteBuffer.wrap(binary).order(ByteOrder.LITTLE_ENDIAN)
             repeat(count) { vertex ->
