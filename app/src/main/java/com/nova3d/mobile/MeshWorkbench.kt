@@ -154,6 +154,36 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
         faces.forEach { face -> append("f"); face.vertices.forEach { append(" ${it+1}") }; append("\n") }
     }
     companion object {
+        fun fromObj(source: String): EditableMesh {
+            val vertices = mutableListOf<MeshPoint>()
+            val faces = mutableListOf<MeshPolygon>()
+            source.lineSequence().forEachIndexed { lineIndex, raw ->
+                val line = raw.substringBefore('#').trim()
+                if (line.isEmpty()) return@forEachIndexed
+                val parts = line.split(Regex("\\s+"))
+                when (parts.first()) {
+                    "v" -> {
+                        require(parts.size >= 4) { "OBJ line ${lineIndex + 1}: vertex needs x, y and z." }
+                        vertices += MeshPoint(parts[1].toFloat(), parts[2].toFloat(), parts[3].toFloat())
+                    }
+                    "f" -> {
+                        require(parts.size >= 4) { "OBJ line ${lineIndex + 1}: face needs at least three vertices." }
+                        val ids = parts.drop(1).map { token ->
+                            val rawIndex = token.substringBefore('/').toIntOrNull()
+                                ?: throw IllegalArgumentException("OBJ line ${lineIndex + 1}: invalid face index.")
+                            val resolved = if (rawIndex > 0) rawIndex - 1 else vertices.size + rawIndex
+                            require(resolved in vertices.indices) { "OBJ line ${lineIndex + 1}: face index is out of range." }
+                            resolved
+                        }
+                        faces += MeshPolygon(ids)
+                    }
+                }
+            }
+            val mesh = EditableMesh(vertices, faces)
+            val errors = mesh.validate()
+            require(errors.isEmpty()) { errors.first() }
+            return mesh
+        }
         fun cube(): EditableMesh = EditableMesh(
             listOf(MeshPoint(-.5f,-.5f,-.5f),MeshPoint(.5f,-.5f,-.5f),MeshPoint(.5f,.5f,-.5f),MeshPoint(-.5f,.5f,-.5f),
                 MeshPoint(-.5f,-.5f,.5f),MeshPoint(.5f,-.5f,.5f),MeshPoint(.5f,.5f,.5f),MeshPoint(-.5f,.5f,.5f)),
@@ -172,6 +202,21 @@ fun MeshWorkbenchScreen() {
     var message by remember { mutableStateOf("Cube mesh loaded • select a face and apply an operation.") }
     val context = LocalContext.current
     var pendingObj by remember { mutableStateOf("") }
+    val openObj = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val result = runCatching {
+                val source = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Unable to read OBJ file.")
+                EditableMesh.fromObj(source)
+            }
+            result.onSuccess { imported ->
+                undo = (undo + mesh).takeLast(20)
+                mesh = imported
+                selectedFace = 0
+                message = "OBJ imported • ${imported.vertices.size} vertices, ${imported.faces.size} faces."
+            }.onFailure { message = "OBJ import failed: ${it.message ?: "invalid file"}" }
+        }
+    }
     val saveObj = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/obj")) { uri: Uri? ->
         if (uri != null) {
             val result = runCatching {
@@ -234,6 +279,7 @@ fun MeshWorkbenchScreen() {
         Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Text("OBJ PREVIEW", style=MaterialTheme.typography.titleMedium)
             Text("OBJ text generated: ${mesh.toObj().lineSequence().count()} lines", style=MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick={ openObj.launch(arrayOf("text/*", "application/octet-stream", "model/obj")) },modifier=Modifier.fillMaxWidth()) { Text("Import OBJ mesh") }
             Button(onClick={ pendingObj=mesh.toObj(); saveObj.launch("nova_mesh.obj") },modifier=Modifier.fillMaxWidth()) { Text("Export mesh as OBJ") }
             Text("This workbench currently edits its own polygon mesh. It is not yet connected to the Filament viewport or imported GLB node hierarchy.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.secondary)
         } }
