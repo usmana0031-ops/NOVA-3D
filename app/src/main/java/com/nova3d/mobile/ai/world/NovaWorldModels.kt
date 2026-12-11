@@ -11,7 +11,7 @@ internal data class NovaWorldSettings(
  val weather:NovaWeather=NovaWeather.CLEAR,val timeOfDay:NovaTimeOfDay=NovaTimeOfDay.DAY,
  val terrain:NovaTerrainStyle=NovaTerrainStyle.FLAT
 ) {
- fun normalized()=copy(widthBlocks=widthBlocks.coerceIn(1,6),depthBlocks=depthBlocks.coerceIn(1,6),
+ fun normalized()=copy(widthBlocks=widthBlocks.coerceIn(1,16),depthBlocks=depthBlocks.coerceIn(1,16),
   buildingCount=buildingCount.coerceIn(1,160),trafficCount=trafficCount.coerceIn(0,40),
   parkCount=parkCount.coerceIn(0,12),maxObjects=maxObjects.coerceIn(40,1200))
 }
