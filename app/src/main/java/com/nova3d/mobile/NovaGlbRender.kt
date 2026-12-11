@@ -103,7 +103,7 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
         val hex="#"+channel(0)+channel(1)+channel(2)
         return Triple(hex,pbr.optDouble("metallicFactor",.08).toFloat(),pbr.optDouble("roughnessFactor",.62).toFloat())
     }
-    fun transform(p:Triple<Float,Float,Float>,node:JSONObject):Triple<Float,Float,Float> {
+    fun transformLocal(p:Triple<Float,Float,Float>,node:JSONObject):Triple<Float,Float,Float> {
         val matrix=node.optJSONArray("matrix")
         if(matrix!=null && matrix.length()==16) {
             val x=p.first;val y=p.second;val z=p.third
@@ -126,16 +126,28 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
         val rz=z+qw*tz+(qx*ty-qy*tx)
         return Triple(rx+t.optDouble(0).toFloat(),ry+t.optDouble(1).toFloat(),rz+t.optDouble(2).toFloat())
     }
-    val nodeInstances=mutableMapOf<Int,MutableList<JSONObject>>()
+    val parentByNode=mutableMapOf<Int,Int>()
+    for(parentIndex in 0 until nodes.length()) {
+        val children=nodes.getJSONObject(parentIndex).optJSONArray("children") ?: continue
+        for(childIndex in 0 until children.length()) parentByNode[children.getInt(childIndex)]=parentIndex
+    }
+    fun transformWorld(point:Triple<Float,Float,Float>,nodeIndex:Int,visiting:MutableSet<Int> = mutableSetOf()):Triple<Float,Float,Float> {
+        if(nodeIndex !in 0 until nodes.length()) return point
+        require(visiting.add(nodeIndex)) { "GLB node hierarchy contains a cycle." }
+        val parent=parentByNode[nodeIndex]
+        val parentPoint=if(parent==null) point else transformWorld(point,parent,visiting)
+        visiting.remove(nodeIndex)
+        return transformLocal(parentPoint,nodes.getJSONObject(nodeIndex))
+    }
+    val nodeInstances=mutableMapOf<Int,MutableList<Int>>()
     for(i in 0 until nodes.length()) {
-        val node=nodes.getJSONObject(i)
-        val meshIndex=node.optInt("mesh",-1)
-        if(meshIndex>=0) nodeInstances.getOrPut(meshIndex){mutableListOf()} += node
+        val meshIndex=nodes.getJSONObject(i).optInt("mesh",-1)
+        if(meshIndex>=0) nodeInstances.getOrPut(meshIndex){mutableListOf()} += i
     }
     val triangles=mutableListOf<NovaRenderTriangle>()
     for(meshIndex in 0 until meshes.length()) {
         val mesh=meshes.getJSONObject(meshIndex)
-        val instances=nodeInstances[meshIndex].orEmpty().ifEmpty { listOf(JSONObject()) }
+        val instances=nodeInstances[meshIndex].orEmpty().ifEmpty { listOf(-1) }
         val primitives=mesh.optJSONArray("primitives") ?: continue
         for(primitiveIndex in 0 until primitives.length()) {
             val primitive=primitives.getJSONObject(primitiveIndex)
@@ -147,12 +159,12 @@ internal fun extractGlbRenderTriangles(glbBytes: ByteArray): List<NovaRenderTria
             val ids=if(primitive.has("indices")) readIndices(primitive.getInt("indices"),positions.size) else positions.indices.toList()
             require(ids.size%3==0) { "Triangle primitive index count must be divisible by three." }
             val (color,metal,rough)=colorFor(primitive)
-            instances.forEach { node ->
+            instances.forEach { nodeIndex ->
                 for(i in ids.indices step 3) {
                     triangles += NovaRenderTriangle(
-                        transform(positions[ids[i]],node),
-                        transform(positions[ids[i+1]],node),
-                        transform(positions[ids[i+2]],node),
+                        transformWorld(positions[ids[i]],nodeIndex),
+                        transformWorld(positions[ids[i+1]],nodeIndex),
+                        transformWorld(positions[ids[i+2]],nodeIndex),
                         color,metal,rough
                     )
                 }
