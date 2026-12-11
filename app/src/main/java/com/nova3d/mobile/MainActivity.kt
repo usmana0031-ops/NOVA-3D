@@ -868,7 +868,8 @@ private fun Nova3DApp() {
 @Composable
 private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
-    var workspacePanel by remember { mutableStateOf("Transform") }
+    var workspacePanel by remember { mutableStateOf("Models") }
+    var showMoreTools by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     // Camera orbit home pose and user-saved view are stored per project.
@@ -1146,7 +1147,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         ) {
             Column(Modifier.weight(1f)) {
                 Text(projectName.uppercase(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text("NOVA 3D WORKSPACE  •  $autoSaveStatus", color = if (autoSaveStatus == "Auto-saved") Cyan else Muted, fontSize = 8.sp, maxLines = 1)
+                Text("NOVA 3D  •  $autoSaveStatus", color = if (autoSaveStatus == "Auto-saved") Cyan else Muted, fontSize = 8.sp, maxLines = 1)
             }
             IconButton(onClick = { undoScene() }, enabled = undoHistory.isNotEmpty()) {
                 Icon(Icons.Default.Undo, contentDescription = "Undo", tint = if (undoHistory.isNotEmpty()) Cyan else Muted)
@@ -1162,7 +1163,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         Switch(checked = transformSnapEnabled, onCheckedChange = { transformSnapEnabled = it }, modifier = Modifier.height(30.dp))
     }
 
-    Box(Modifier.fillMaxWidth().height(390.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF111827))) {
+    Box(Modifier.fillMaxWidth().height(470.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF111827))) {
         val engine = rememberEngine()
         val engineModelLoader = rememberModelLoader(engine)
         val materialLoader = rememberMaterialLoader(engine)
@@ -1540,42 +1541,69 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         }
     }
 
-    Spacer(Modifier.height(7.dp))
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Panel).padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        listOf("Move" to Icons.Default.OpenWith, "Rotate" to Icons.Default.Refresh, "Scale" to Icons.Default.AspectRatio).forEach { (name, icon) ->
+    Spacer(Modifier.height(5.dp))
+    Surface(color = Color(0xFF101116), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 3.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                Triple("Models", Icons.Default.ViewInAr, "Objects"),
+                Triple("Sky", Icons.Default.WbSunny, "Lighting"),
+                Triple("Camera", Icons.Default.Videocam, "Camera"),
+                Triple("Light", Icons.Default.Lightbulb, "Lighting"),
+                Triple("Media", Icons.Default.PhotoLibrary, "Files"),
+                Triple("Text", Icons.Default.TextFields, "Text")
+            ).forEach { (label, icon, panel) ->
+                val active = workspacePanel == panel
+                Surface(
+                    onClick = { workspacePanel = panel },
+                    color = if (active) Violet.copy(alpha = .24f) else Color.Transparent,
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier.width(66.dp)
+                ) {
+                    Column(
+                        Modifier.padding(vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(icon, contentDescription = label, tint = if (active) Cyan else Color(0xFFD8D9DF), modifier = Modifier.size(23.dp))
+                        Text(label, color = if (active) Color.White else Color(0xFFD8D9DF), fontSize = 9.sp, maxLines = 1)
+                    }
+                }
+            }
             Surface(
-                modifier = Modifier.weight(1f),
-                onClick = { tool = name },
-                color = if (tool == name) Violet.copy(alpha = .24f) else Panel,
-                shape = RoundedCornerShape(11.dp)
+                onClick = { showMoreTools = !showMoreTools },
+                color = if (showMoreTools) Violet.copy(alpha = .24f) else Color.Transparent,
+                shape = RoundedCornerShape(9.dp),
+                modifier = Modifier.width(58.dp)
             ) {
-                Column(Modifier.padding(vertical = 9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, null, tint = if (tool == name) Cyan else Muted, modifier = Modifier.size(19.dp))
-                    Text(name, color = if (tool == name) Color.White else Muted, fontSize = 10.sp)
+                Column(Modifier.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(Icons.Default.Tune, null, tint = if (showMoreTools) Cyan else Color(0xFFD8D9DF), modifier = Modifier.size(23.dp))
+                    Text("More", color = Color(0xFFD8D9DF), fontSize = 9.sp)
                 }
             }
         }
     }
-    Spacer(Modifier.height(7.dp))
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        listOf("Transform", "Material", "Timeline", "Lighting", "Objects", "Files").forEach { panel ->
-            val active = workspacePanel == panel
-            Surface(
-                onClick = { workspacePanel = panel },
-                color = if (active) Violet.copy(alpha = .28f) else Panel,
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(
-                    panel.uppercase(), color = if (active) Cyan else Muted,
-                    fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+    if (showMoreTools) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Transform", "Material", "Timeline").forEach { panel ->
+                FilterChip(
+                    selected = workspacePanel == panel,
+                    onClick = { workspacePanel = panel },
+                    label = { Text(panel, fontSize = 10.sp) }
                 )
+            }
+            Row(
+                Modifier.clip(RoundedCornerShape(9.dp)).background(Panel).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("Move" to Icons.Default.OpenWith, "Rotate" to Icons.Default.Refresh, "Scale" to Icons.Default.AspectRatio).forEach { (name, icon) ->
+                    IconButton(onClick = { tool = name }, modifier = Modifier.size(34.dp)) {
+                        Icon(icon, contentDescription = name, tint = if (tool == name) Cyan else Muted, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
         }
     }
@@ -1681,6 +1709,39 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             Text("Object and camera keyframes share one timeline. Imported GLB skeleton keyframe editing is not yet supported.", color = Muted, fontSize = 9.sp)
         }
     }
+    }
+    if (workspacePanel == "Camera") {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("CAMERA CONTROLS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    listOf("Front", "Back", "Left", "Right", "Top", "Iso").forEach { preset ->
+                        OutlinedButton(onClick = { applyCameraPreset(preset) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 5.dp)) {
+                            Text(preset, fontSize = 8.sp)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        savedCameraEyeX = cameraEyeX; savedCameraEyeY = cameraEyeY; savedCameraEyeZ = cameraEyeZ
+                        prefs.edit().putFloat("saved_camera_eye_x", savedCameraEyeX).putFloat("saved_camera_eye_y", savedCameraEyeY).putFloat("saved_camera_eye_z", savedCameraEyeZ).apply()
+                    }, modifier = Modifier.weight(1f)) { Text("Save View", fontSize = 10.sp) }
+                    OutlinedButton(onClick = {
+                        cameraEyeX = savedCameraEyeX; cameraEyeY = savedCameraEyeY; cameraEyeZ = savedCameraEyeZ
+                        cameraPresetVersion++
+                        prefs.edit().putFloat("camera_eye_x", cameraEyeX).putFloat("camera_eye_y", cameraEyeY).putFloat("camera_eye_z", cameraEyeZ).apply()
+                    }, modifier = Modifier.weight(1f)) { Text("Restore View", fontSize = 10.sp) }
+                }
+            }
+        }
+    }
+    if (workspacePanel == "Text") {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text("TEXT TOOLS", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("3D text-object creation is not implemented yet. This button is reserved for the native text tool; no fake object will be added.", color = Muted, fontSize = 10.sp)
+            }
+        }
     }
     if (workspacePanel == "Lighting") {
     Spacer(Modifier.height(10.dp))
