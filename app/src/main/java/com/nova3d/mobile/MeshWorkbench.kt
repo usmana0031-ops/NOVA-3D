@@ -5,6 +5,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import android.net.Uri
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlin.math.sqrt
@@ -118,6 +122,18 @@ fun MeshWorkbenchScreen() {
     var distance by remember { mutableFloatStateOf(0.25f) }
     var inset by remember { mutableFloatStateOf(0.18f) }
     var message by remember { mutableStateOf("Cube mesh loaded • select a face and apply an operation.") }
+    val context = LocalContext.current
+    var pendingObj by remember { mutableStateOf("") }
+    val saveObj = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/obj")) { uri: Uri? ->
+        if (uri != null) {
+            val result = runCatching {
+                val stream = context.contentResolver.openOutputStream(uri) ?: error("Unable to open OBJ destination.")
+                stream.use { it.write(pendingObj.toByteArray(Charsets.UTF_8)) }
+            }
+            message = if (result.isSuccess) "OBJ mesh saved successfully." else "OBJ save failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+        }
+        pendingObj = ""
+    }
     var undo by remember { mutableStateOf<List<EditableMesh>>(emptyList()) }
     fun apply(next: EditableMesh, label: String) {
         val errors=next.validate()
@@ -168,6 +184,7 @@ fun MeshWorkbenchScreen() {
         Card { Column(Modifier.padding(14.dp), verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Text("OBJ PREVIEW", style=MaterialTheme.typography.titleMedium)
             Text("OBJ text generated: ${mesh.toObj().lineSequence().count()} lines", style=MaterialTheme.typography.bodySmall)
+            Button(onClick={ pendingObj=mesh.toObj(); saveObj.launch("nova_mesh.obj") },modifier=Modifier.fillMaxWidth()) { Text("Export mesh as OBJ") }
             Text("This workbench currently edits its own polygon mesh. It is not yet connected to the Filament viewport or imported GLB node hierarchy.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.secondary)
         } }
     }
