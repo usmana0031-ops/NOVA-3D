@@ -311,6 +311,141 @@ private fun generateDirectorScene(prompt: String): List<ScenePrimitive> {
     return result
 }
 
+private fun exportNovaPrimitivesToGlb(objects: List<ScenePrimitive>): ByteArray {
+    val visible = objects.filter { it.visible }
+    require(visible.isNotEmpty()) { "There are no visible NOVA primitives to export." }
+    val binary = java.io.ByteArrayOutputStream()
+    val bufferViews = JSONArray()
+    val accessors = JSONArray()
+    val materials = JSONArray()
+    val meshes = JSONArray()
+    val nodes = JSONArray()
+    val sceneNodes = JSONArray()
+    fun alignBinary() {
+        while (binary.size() % 4 != 0) binary.write(0)
+    }
+    fun addFloatAccessor(values: List<Float>, type: String, count: Int, target: Int?, min: List<Float>? = null, max: List<Float>? = null): Int {
+        alignBinary()
+        val offset = binary.size()
+        val bytes = java.nio.ByteBuffer.allocate(values.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        values.forEach { bytes.putFloat(it) }
+        binary.write(bytes.array())
+        val viewIndex = bufferViews.length()
+        val view = JSONObject().put("buffer", 0).put("byteOffset", offset).put("byteLength", values.size * 4)
+        if (target != null) view.put("target", target)
+        bufferViews.put(view)
+        val accessor = JSONObject().put("bufferView", viewIndex).put("componentType", 5126).put("count", count).put("type", type)
+        if (min != null) accessor.put("min", JSONArray(min))
+        if (max != null) accessor.put("max", JSONArray(max))
+        val index = accessors.length()
+        accessors.put(accessor)
+        return index
+    }
+    fun addIndexAccessor(values: List<Int>): Int {
+        alignBinary()
+        val offset = binary.size()
+        val bytes = java.nio.ByteBuffer.allocate(values.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        values.forEach { bytes.putInt(it) }
+        binary.write(bytes.array())
+        val viewIndex = bufferViews.length()
+        bufferViews.put(JSONObject().put("buffer", 0).put("byteOffset", offset).put("byteLength", values.size * 4).put("target", 34963))
+        val index = accessors.length()
+        accessors.put(JSONObject().put("bufferView", viewIndex).put("componentType", 5125).put("count", values.size).put("type", "SCALAR")
+            .put("min", JSONArray(listOf(values.minOrNull() ?: 0))).put("max", JSONArray(listOf(values.maxOrNull() ?: 0))))
+        return index
+    }
+    visible.forEach { obj ->
+        val source = novaPrimitiveMesh(obj.type)
+        val positions = mutableListOf<Float>()
+        val normals = mutableListOf<Float>()
+        val indices = mutableListOf<Int>()
+        fun transform(vertex: Triple<Float, Float, Float>): Triple<Float, Float, Float> {
+            var px = vertex.first * obj.scale * obj.scaleX
+            var py = vertex.second * obj.scale * obj.scaleY
+            var pz = vertex.third * obj.scale * obj.scaleZ
+            val rx = Math.toRadians(obj.rotationX.toDouble())
+            val ry = Math.toRadians(obj.rotation.toDouble())
+            val rz = Math.toRadians(obj.rotationZ.toDouble())
+            val y1 = py * kotlin.math.cos(rx).toFloat() - pz * kotlin.math.sin(rx).toFloat()
+            val z1 = py * kotlin.math.sin(rx).toFloat() + pz * kotlin.math.cos(rx).toFloat()
+            py = y1; pz = z1
+            val x2 = px * kotlin.math.cos(ry).toFloat() + pz * kotlin.math.sin(ry).toFloat()
+            val z2 = -px * kotlin.math.sin(ry).toFloat() + pz * kotlin.math.cos(ry).toFloat()
+            px = x2; pz = z2
+            val x3 = px * kotlin.math.cos(rz).toFloat() - py * kotlin.math.sin(rz).toFloat()
+            val y3 = px * kotlin.math.sin(rz).toFloat() + py * kotlin.math.cos(rz).toFloat()
+            return Triple(obj.x + x3, obj.y + y3, obj.z + pz)
+        }
+        source.faces.forEach { face ->
+            if (face.size >= 3) for (corner in 1 until face.lastIndex) {
+                val a = transform(source.vertices[face[0]])
+                val b = transform(source.vertices[face[corner]])
+                val c = transform(source.vertices[face[corner + 1]])
+                val abx = b.first - a.first; val aby = b.second - a.second; val abz = b.third - a.third
+                val acx = c.first - a.first; val acy = c.second - a.second; val acz = c.third - a.third
+                var nx = aby * acz - abz * acy
+                var ny = abz * acx - abx * acz
+                var nz = abx * acy - aby * acx
+                val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.000001f)
+                nx /= length; ny /= length; nz /= length
+                listOf(a, b, c).forEach { p ->
+                    positions.add(p.first); positions.add(p.second); positions.add(p.third)
+                    normals.add(nx); normals.add(ny); normals.add(nz)
+                    indices.add(indices.size)
+                }
+            }
+        }
+        if (positions.isEmpty()) return@forEach
+        val count = positions.size / 3
+        val min = listOf(positions.filterIndexed { i, _ -> i % 3 == 0 }.minOrNull() ?: 0f,
+            positions.filterIndexed { i, _ -> i % 3 == 1 }.minOrNull() ?: 0f,
+            positions.filterIndexed { i, _ -> i % 3 == 2 }.minOrNull() ?: 0f)
+        val max = listOf(positions.filterIndexed { i, _ -> i % 3 == 0 }.maxOrNull() ?: 0f,
+            positions.filterIndexed { i, _ -> i % 3 == 1 }.maxOrNull() ?: 0f,
+            positions.filterIndexed { i, _ -> i % 3 == 2 }.maxOrNull() ?: 0f)
+        val positionAccessor = addFloatAccessor(positions, "VEC3", count, 34962, min, max)
+        val normalAccessor = addFloatAccessor(normals, "VEC3", count, 34962)
+        val indexAccessor = addIndexAccessor(indices)
+        val parsed = android.graphics.Color.parseColor(obj.colorHex)
+        val baseColor = JSONArray(listOf(
+            android.graphics.Color.red(parsed) / 255f,
+            android.graphics.Color.green(parsed) / 255f,
+            android.graphics.Color.blue(parsed) / 255f, 1f
+        ))
+        val materialIndex = materials.length()
+        materials.put(JSONObject().put("name", obj.name + " Material").put("pbrMetallicRoughness",
+            JSONObject().put("baseColorFactor", baseColor)
+                .put("metallicFactor", obj.metallic.coerceIn(0f, 1f))
+                .put("roughnessFactor", obj.roughness.coerceIn(0.04f, 1f))))
+        val meshIndex = meshes.length()
+        meshes.put(JSONObject().put("name", obj.name).put("primitives", JSONArray().put(
+            JSONObject().put("attributes", JSONObject().put("POSITION", positionAccessor).put("NORMAL", normalAccessor))
+                .put("indices", indexAccessor).put("material", materialIndex).put("mode", 4)
+        )))
+        val nodeIndex = nodes.length()
+        nodes.put(JSONObject().put("name", obj.name).put("mesh", meshIndex))
+        sceneNodes.put(nodeIndex)
+    }
+    alignBinary()
+    val bin = binary.toByteArray()
+    val root = JSONObject().put("asset", JSONObject().put("version", "2.0").put("generator", "NOVA 3D"))
+        .put("scene", 0)
+        .put("scenes", JSONArray().put(JSONObject().put("nodes", sceneNodes)))
+        .put("nodes", nodes).put("meshes", meshes).put("materials", materials)
+        .put("bufferViews", bufferViews).put("accessors", accessors)
+        .put("buffers", JSONArray().put(JSONObject().put("byteLength", bin.size)))
+    val jsonRaw = root.toString().toByteArray(Charsets.UTF_8)
+    val jsonLength = ((jsonRaw.size + 3) / 4) * 4
+    val jsonChunk = ByteArray(jsonLength) { 0x20.toByte() }
+    System.arraycopy(jsonRaw, 0, jsonChunk, 0, jsonRaw.size)
+    val totalLength = 12 + 8 + jsonChunk.size + 8 + bin.size
+    val output = java.nio.ByteBuffer.allocate(totalLength).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    output.putInt(0x46546C67); output.putInt(2); output.putInt(totalLength)
+    output.putInt(jsonChunk.size); output.putInt(0x4E4F534A); output.put(jsonChunk)
+    output.putInt(bin.size); output.putInt(0x004E4942); output.put(bin)
+    return output.array()
+}
+
 private data class SceneHistorySnapshot(
     val x: Float, val y: Float, val z: Float,
     val rx: Float, val ry: Float, val rz: Float,
@@ -396,6 +531,7 @@ private fun Nova3DApp() {
     var projectIoMessage by remember { mutableStateOf<String?>(null) }
     var pendingProjectExport by remember { mutableStateOf<String?>(null) }
     var pendingObjExport by remember { mutableStateOf<String?>(null) }
+    var pendingGlbExport by remember { mutableStateOf<ByteArray?>(null) }
     var directorPrompt by remember { mutableStateOf("") }
     var directorRequestId by remember { mutableIntStateOf(0) }
     val exportObj = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/obj")) { uri: Uri? ->
@@ -408,6 +544,16 @@ private fun Nova3DApp() {
             projectIoMessage = if (result.isSuccess) "OBJ mesh exported. Only visible NOVA primitives are included." else "OBJ export failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
         }
         pendingObjExport = null
+    }
+    val exportGlb = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/gltf-binary")) { uri: Uri? ->
+        if (uri != null) {
+            val result = runCatching {
+                val output = context.contentResolver.openOutputStream(uri) ?: error("Android could not open the selected GLB destination.")
+                output.use { it.write(pendingGlbExport ?: error("No GLB data to export.")) }
+            }
+            projectIoMessage = if (result.isSuccess) "GLB 2.0 scene exported with visible NOVA primitives and PBR base materials." else "GLB export failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+        }
+        pendingGlbExport = null
     }
     val exportProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri != null) {
@@ -1390,6 +1536,24 @@ private fun StudioScreen(modelUri: String?, projectName: String, sceneRequestId:
         Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(17.dp))
         Spacer(Modifier.width(7.dp))
         Text("Export Visible 3D Primitives (.OBJ)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+    Spacer(Modifier.height(6.dp))
+    OutlinedButton(
+        onClick = {
+            pendingGlbExport = runCatching { exportNovaPrimitivesToGlb(objects) }.getOrElse {
+                projectIoMessage = "GLB export failed: ${it.message ?: "no visible objects"}"
+                null
+            }
+            if (pendingGlbExport != null) exportGlb.launch("${projectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.glb")
+        },
+        enabled = objects.any { it.visible },
+        modifier = Modifier.fillMaxWidth().height(44.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan)
+    ) {
+        Icon(Icons.Default.FileDownload, null, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(7.dp))
+        Text("Export Visible Scene (.GLB)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
     Spacer(Modifier.height(6.dp))
     OutlinedButton(
