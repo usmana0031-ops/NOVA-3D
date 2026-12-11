@@ -511,15 +511,18 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
         val perspective=5f/(cameraZ.coerceAtLeast(.25f))
         return Triple(w*.5f+p.first*focal*perspective,h*.5f-p.second*focal*perspective,cameraZ)
     }
-    fun shade(hex:String,nx:Float,ny:Float,nz:Float,metal:Float,rough:Float):Int{
-        val c=runCatching{AndroidColor.parseColor(hex)}.getOrDefault(AndroidColor.CYAN)
+    fun shadeColor(c:Int,nx:Float,ny:Float,nz:Float,metal:Float,rough:Float):Int{
         val diffuse=max(0f,nx*lx+ny*ly+nz*lz)
         val spec=(max(0f,nx*(-lx)+ny*(-ly)+nz*(-lz)).toDouble().pow((2f+(1f-rough)*62f).toDouble())).toFloat()*metal*.22f
         val intensity=((settings.ambient+diffuse*.72f+spec)*settings.exposure).coerceIn(0f,2f)
         fun ch(v:Int)= (v*intensity).roundToInt().coerceIn(0,255)
         return AndroidColor.rgb(ch(AndroidColor.red(c)),ch(AndroidColor.green(c)),ch(AndroidColor.blue(c)))
     }
-    fun drawTriangle(va:Triple<Float,Float,Float>,vb:Triple<Float,Float,Float>,vc:Triple<Float,Float,Float>,hex:String,metal:Float,rough:Float) {
+    fun shade(hex:String,nx:Float,ny:Float,nz:Float,metal:Float,rough:Float):Int{
+        val c=runCatching{AndroidColor.parseColor(hex)}.getOrDefault(AndroidColor.CYAN)
+        return shadeColor(c,nx,ny,nz,metal,rough)
+    }
+    fun drawTriangle(va:Triple<Float,Float,Float>,vb:Triple<Float,Float,Float>,vc:Triple<Float,Float,Float>,hex:String,metal:Float,rough:Float,texture:Bitmap?=null,uvA:Pair<Float,Float>?=null,uvB:Pair<Float,Float>?=null,uvC:Pair<Float,Float>?=null) {
         val a=project(va);val b=project(vb);val c=project(vc)
         val abx=b.first-a.first;val aby=b.second-a.second;val abz=b.third-a.third
         val acx=c.first-a.first;val acy=c.second-a.second;val acz=c.third-a.third
@@ -537,7 +540,17 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
             if(u>=0f&&v>=0f&&t>=0f) {
                 val z=u*a.third+v*b.third+t*c.third
                 val idx=py*w+px
-                if(z<depth[idx]) { depth[idx]=z; pixels[idx]=color }
+                if(z<depth[idx]) {
+                    depth[idx]=z
+                    val sampled=if(texture!=null && uvA!=null && uvB!=null && uvC!=null) {
+                        val tu=uvA.first*u+uvB.first*v+uvC.first*t
+                        val tv=uvA.second*u+uvB.second*v+uvC.second*t
+                        val tx=(tu*texture.width).toInt().coerceIn(0,texture.width-1)
+                        val ty=(tv*texture.height).toInt().coerceIn(0,texture.height-1)
+                        shadeColor(texture.getPixel(tx,ty),nx,ny,nz,metal,rough)
+                    } else color
+                    pixels[idx]=sampled
+                }
             }
         }
     }
@@ -555,7 +568,7 @@ internal fun renderNovaStill(objects:List<ScenePrimitive>,settings:NovaRenderSet
             drawTriangle(transformed[face[0]],transformed[face[i]],transformed[face[i+1]],obj.colorHex,obj.metallic,obj.roughness)
         }}
     }
-    glbTriangles.forEach { drawTriangle(it.a,it.b,it.c,it.colorHex,it.metallic,it.roughness) }
+    glbTriangles.forEach { drawTriangle(it.a,it.b,it.c,it.colorHex,it.metallic,it.roughness,it.texture,it.uvA,it.uvB,it.uvC) }
     bitmap.setPixels(pixels,0,w,0,0,w,h)
     return bitmap
 }
