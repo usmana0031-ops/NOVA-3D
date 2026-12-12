@@ -1133,7 +1133,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
                 planned.invalid.isNotEmpty() -> directorPreviewError = planned.invalid.joinToString("\\n")
                 planned.askUser != null -> directorPreviewError = planned.askUser
                 planned.commands.isEmpty() -> directorPreviewError = "Offline Director ne koi valid command nahi banayi. Simple supported brief try karein."
-                planned.commands.any { it.name == "set_camera" } -> directorPreviewError = "Camera changes abhi approval preview mein supported nahi; object-scene commands use karein."
+                planned.commands.any { it.name in setOf("set_camera", "add_keyframe", "clear_keyframes") } -> directorPreviewError = "Camera aur timeline commands abhi is approval bridge mein supported nahi; object-scene commands use karein."
                 else -> {
                     directorPreview = planned.commands
                     directorPreviewText = planned.commands.joinToString("\\n") { command ->
@@ -2190,6 +2190,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
                     if (result.ok) {
                         val merged = DirectorSceneAdapter.mergeDirectorState(before, engine.state)
                         objects = merged
+                        animationFrames = animationFrames.filter { frame -> merged.any { it.id == frame.objectId } }
                         selectedObjectId = merged.lastOrNull()?.id
                         selectedObjectIds = merged.takeLast((merged.size - before.size).coerceAtLeast(0)).map { it.id }.toSet()
                         lightEnabled = engine.state.light.enabled
