@@ -37,7 +37,7 @@ class DirectorSceneAdapterTest {
         val updated = SceneState(objects = listOf(
             SceneObject(
                 id = "existing-1", name = "Hero Updated", type = "cube",
-                position = Vec3(4f, 5f, 6f), scale = Vec3(2f, 2f, 2f)
+                position = Vec3(4f, 5f, 6f), rotation = Vec3(17f, 0f, 0f), scale = Vec3(2f, 2f, 2f)
             ),
             SceneObject(id = "obj1", name = "New", type = "sphere")
         ))
