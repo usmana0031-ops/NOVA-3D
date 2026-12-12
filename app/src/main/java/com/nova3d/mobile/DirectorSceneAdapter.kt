@@ -33,7 +33,7 @@ internal object DirectorSceneAdapter {
         },
         camera = camera,
         light = light,
-        nextId = 1
+        nextId = (objects.mapNotNull { it.id.removePrefix("obj").toIntOrNull() }.maxOrNull() ?: 0) + 1
     )
 
     /**

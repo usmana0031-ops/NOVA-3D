@@ -29,6 +29,20 @@ class DirectorSceneAdapterTest {
         assertEquals(source.visible, merged.visible)
     }
 
+    @Test fun directorStartsNewObjectIdsAfterExistingStudioIds() {
+        val source = listOf(
+            ScenePrimitive(id = "obj1", name = "Existing 1", type = "cube"),
+            ScenePrimitive(id = "obj4", name = "Existing 4", type = "sphere")
+        )
+        val engine = SceneEngine(DirectorSceneAdapter.toDirectorState(source))
+        val command = com.nova3d.mobile.director.NovaCommand(
+            "add_object", mapOf("type" to "cube")
+        )
+        val result = engine.apply(command)
+        assertTrue(result.ok)
+        assertEquals("obj5", engine.state.objects.last().id)
+    }
+
     @Test fun directorChangesMergeOntoOriginalAndNewObjectsGetSafeIds() {
         val source = ScenePrimitive(
             id = "existing-1", name = "Hero", type = "cube",
