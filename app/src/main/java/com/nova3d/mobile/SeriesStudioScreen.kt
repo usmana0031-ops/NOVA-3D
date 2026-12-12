@@ -183,15 +183,16 @@ internal fun SeriesStudioScreen(
                                     Text(shot.description, color = Color.White, fontSize = 11.sp)
                                     TextButton(
                                         onClick = {
-                                            val characterContext = series.characters.joinToString("; ") { "${it.name}: ${it.description}" }
-                                            val brief = buildString {
-                                                append("Create a 3D scene for this animated-series shot: ")
-                                                append(shot.description)
-                                                if (series.style.isNotBlank()) append(". Visual style: ${series.style}.")
-                                                if (characterContext.isNotBlank()) append(" Character continuity: ${characterContext.take(700)}.")
-                                                if (series.bible.isNotBlank()) append(" Story continuity: ${series.bible.take(500)}.")
-                                            }
-                                            onBuildShot(brief.take(1800))
+                                            onBuildShot(
+                                                SeriesShotBrief.create(
+                                                    series = series,
+                                                    episode = episode,
+                                                    scene = scene,
+                                                    shot = shot,
+                                                    sceneNumber = sceneIndex + 1,
+                                                    shotNumber = shotIndex + 1
+                                                )
+                                            )
                                         },
                                         modifier = Modifier.align(Alignment.End)
                                     ) {

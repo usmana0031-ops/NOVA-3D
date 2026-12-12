@@ -98,6 +98,41 @@ object SeriesJson {
     }
 }
 
+
+/** Builds a production-aware brief when a storyboard shot is sent to the 3D Studio. */
+object SeriesShotBrief {
+    fun create(
+        series: Series,
+        episode: Episode,
+        scene: StoryScene,
+        shot: Shot,
+        sceneNumber: Int,
+        shotNumber: Int,
+        maxChars: Int = 1800
+    ): String {
+        require(maxChars >= 300) { "maxChars must be at least 300" }
+        val identity = buildString {
+            append("Animated series: ").append(series.title.ifBlank { "Untitled series" }).append(". ")
+            append("Episode ").append(episode.number).append(": ").append(episode.title).append(". ")
+            append("Scene ").append(sceneNumber).append(": ").append(scene.title).append(". ")
+            append("Shot ").append(shotNumber).append(", duration ").append(shot.durationSec).append(" seconds. ")
+        }
+        val visual = series.style.takeIf { it.isNotBlank() }?.let { "Visual direction: $it. " }.orEmpty()
+        val continuity = buildString {
+            if (series.characters.isNotEmpty()) {
+                append("Character continuity: ")
+                append(series.characters.joinToString("; ") { "${it.name}: ${it.description}" })
+                append(". ")
+            }
+            if (series.bible.isNotBlank()) append("Story continuity: ").append(series.bible).append(". ")
+        }
+        val action = "Create an editable 3D scene for this exact animated-series shot. Preserve the described action, character identity, location and visual continuity. Shot description: ${shot.description}"
+        val fixed = identity + visual + action
+        if (fixed.length >= maxChars) return fixed.take(maxChars)
+        return (fixed + continuity).take(maxChars)
+    }
+}
+
 /** Splits a plain-text script into scenes and shots (a blank line separates shots). */
 object ScriptSplitter {
     private val header = Regex("^\\s*(?:scene\\b\\s*\\d*\\s*[:\\-.]?|int\\.|ext\\.)", RegexOption.IGNORE_CASE)

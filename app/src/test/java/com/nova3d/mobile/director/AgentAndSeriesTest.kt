@@ -153,6 +153,34 @@ The villain waits.
         assertTrue(bad)
     }
 
+
+    @Test fun series_shot_brief_includes_episode_scene_duration_and_continuity() {
+        val series = Series(
+            "Skyline Saga", "cinematic 3D anime",
+            "The hero never removes the silver pendant.",
+            listOf(CharacterProfile("Ari", "silver hair, red jacket"))
+        )
+        val shot = Shot("s1-sh1", "Ari runs across the rooftop in heavy rain.", 6.5)
+        val episode = Episode(3, "The Storm", listOf(StoryScene("s1", "Rooftop Chase", listOf(shot))))
+        val brief = SeriesShotBrief.create(series, episode, episode.scenes[0], shot, 1, 1)
+        assertTrue(brief.contains("Skyline Saga"))
+        assertTrue(brief.contains("Episode 3: The Storm"))
+        assertTrue(brief.contains("Scene 1: Rooftop Chase"))
+        assertTrue(brief.contains("Shot 1, duration 6.5 seconds"))
+        assertTrue(brief.contains("Ari: silver hair, red jacket"))
+        assertTrue(brief.contains("silver pendant"))
+        assertTrue(brief.contains("Ari runs across the rooftop"))
+    }
+
+    @Test fun series_shot_brief_respects_maximum_length() {
+        val longSeries = Series("Long", "style".repeat(200), "bible".repeat(200),
+            listOf(CharacterProfile("Hero", "description".repeat(200))))
+        val shot = Shot("s1-sh1", "Main action", 4.0)
+        val ep = Episode(1, "Pilot", listOf(StoryScene("s1", "Opening", listOf(shot))))
+        val brief = SeriesShotBrief.create(longSeries, ep, ep.scenes[0], shot, 1, 1, 420)
+        assertEquals(420, brief.length)
+    }
+
     @Test fun export_planner_timeline_and_validation() {
         val ep = Episode(1, "E", listOf(StoryScene("s1", "A", listOf(Shot("a", "", 2.0), Shot("b", "", 0.01))), StoryScene("s2", "B", listOf(Shot("c", "", 1.5)))))
         val spans = ExportPlanner.timeline(ep, 30)
