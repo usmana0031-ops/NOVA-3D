@@ -8,6 +8,7 @@ import com.nova3d.mobile.director.AiRequest
 import com.nova3d.mobile.director.OfflineRuleProvider
 import com.nova3d.mobile.director.PlanParser
 import com.nova3d.mobile.director.SceneEngine
+import com.nova3d.mobile.director.GeminiProvider
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -610,6 +611,7 @@ private fun Nova3DApp() {
     var selected by remember { mutableStateOf("Studio") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val projectPrefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
+    var geminiApiKey by remember { mutableStateOf(GeminiKeyVault.load(context).orEmpty()) }
     var modelUri by remember { mutableStateOf<String?>(projectPrefs.getString("model_uri", null)) }
     var rigPreviewUri by remember { mutableStateOf<String?>(null) }
     val previewScope = rememberCoroutineScope()
@@ -681,6 +683,8 @@ private fun Nova3DApp() {
     var pendingGlbExport by remember { mutableStateOf<ByteArray?>(null) }
     var directorPrompt by remember { mutableStateOf("") }
     var directorRequestId by remember { mutableIntStateOf(0) }
+    var directorUseOnline by remember { mutableStateOf(false) }
+    var pendingOnlinePrompt by remember { mutableStateOf<String?>(null) }
     val exportObj = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("model/obj")) { uri: Uri? ->
         if (uri != null) {
             val result = runCatching {
@@ -811,6 +815,7 @@ private fun Nova3DApp() {
                 when (selected) {
                     "Studio" -> key(activeProjectId) {
                         StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null }, projectName = activeProjectName,
+                            geminiApiKey = geminiApiKey, sceneUseOnline = directorUseOnline,
                             onSaveProject = { snapshot ->
                                 persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
                             },
@@ -827,7 +832,7 @@ private fun Nova3DApp() {
                             onImportProject = { importProject.launch(arrayOf("application/json", "text/json")) },
                             sceneRequestId = directorRequestId,
                             scenePrompt = directorPrompt,
-                            onSceneGenerated = { directorRequestId = 0 },
+                            onSceneGenerated = { directorRequestId = 0; directorUseOnline = false },
                             onExportObj = { content ->
                                 pendingObjExport = content
                                 exportObj.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.obj")
@@ -868,7 +873,29 @@ private fun Nova3DApp() {
                             selected = "Studio"
                         }
                     })
-                    else -> DirectorScreen(onGenerate = { prompt -> directorPrompt = prompt; directorRequestId++; selected = "Studio" })
+                    else -> DirectorScreen(
+                        onGenerate = { prompt, useOnline ->
+                            if (useOnline) {
+                                if (geminiApiKey.isBlank()) projectIoMessage = "Pehle Gemini API key save karein. Key encrypted form mein sirf is device par store hoti hai."
+                                else pendingOnlinePrompt = prompt
+                            } else {
+                                directorUseOnline = false
+                                directorPrompt = prompt
+                                directorRequestId++
+                                selected = "Studio"
+                            }
+                        },
+                        geminiKeySaved = geminiApiKey.isNotBlank(),
+                        onSaveGeminiKey = { value ->
+                            if (value == null) {
+                                GeminiKeyVault.clear(context)
+                                geminiApiKey = ""
+                            } else {
+                                runCatching { GeminiKeyVault.save(context, value); geminiApiKey = value.trim() }
+                                    .onFailure { projectIoMessage = "API key save nahi hui: ${it.message ?: "unknown error"}" }
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -878,6 +905,24 @@ private fun Nova3DApp() {
                 title = { Text("NOVA 3D Project") },
                 text = { Text(projectIoMessage!!) },
                 confirmButton = { TextButton(onClick = { projectIoMessage = null }) { Text("OK") } },
+                containerColor = Panel
+            )
+        }
+        if (pendingOnlinePrompt != null) {
+            AlertDialog(
+                onDismissRequest = { pendingOnlinePrompt = null },
+                title = { Text("Allow Gemini online?") },
+                text = { Text("Is request ka scene brief aur current scene summary Google Gemini ko internet par bheja jayega. Request tabhi send hogi jab aap Continue dabayenge. Offline mode default rahega.", color = Muted) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        directorUseOnline = true
+                        directorPrompt = pendingOnlinePrompt ?: ""
+                        directorRequestId++
+                        selected = "Studio"
+                        pendingOnlinePrompt = null
+                    }) { Text("Continue", color = Cyan) }
+                },
+                dismissButton = { TextButton(onClick = { pendingOnlinePrompt = null }) { Text("Cancel") } },
                 containerColor = Panel
             )
         }
@@ -894,7 +939,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, geminiApiKey: String, sceneUseOnline: Boolean, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -1060,17 +1105,28 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     var directorPreviewError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(sceneRequestId) {
         if (sceneRequestId > 0) {
-            val planned = withContext(Dispatchers.Default) {
-                val state = DirectorSceneAdapter.toDirectorState(objects)
-                val raw = OfflineRuleProvider().plan(AiRequest(scenePrompt, state.summary()))
-                val parsed = PlanParser.parse(raw)
-                if (parsed.askUser != null && parsed.parseError == null) {
-                    // Reuse the existing procedural scene generator as an offline fallback,
-                    // then route its output through the same validated command/approval path.
-                    val generated = generateDirectorScene(scenePrompt)
-                    val commands = directorCommandsFromPrimitives(generated, state.nextId)
-                    if (commands.isNotEmpty()) parsed.copy(commands = commands, askUser = null, done = true) else parsed
-                } else parsed
+            val planned = runCatching {
+                withContext(Dispatchers.Default) {
+                    val state = DirectorSceneAdapter.toDirectorState(objects)
+                    val request = AiRequest(scenePrompt, state.summary())
+                    val raw = if (sceneUseOnline && geminiApiKey.isNotBlank()) {
+                        GeminiProvider(geminiApiKey).plan(request)
+                    } else {
+                        OfflineRuleProvider().plan(request)
+                    }
+                    val parsed = PlanParser.parse(raw)
+                    if (!sceneUseOnline && parsed.askUser != null && parsed.parseError == null) {
+                        // Reuse the existing procedural scene generator as an offline fallback,
+                        // then route its output through the same validated command/approval path.
+                        val generated = generateDirectorScene(scenePrompt)
+                        val commands = directorCommandsFromPrimitives(generated, state.nextId)
+                        if (commands.isNotEmpty()) parsed.copy(commands = commands, askUser = null, done = true) else parsed
+                    } else parsed
+                }
+            }.getOrElse {
+                directorPreviewError = if (sceneUseOnline) "Gemini request failed: ${it.message ?: "network or API error"}" else "Director error: ${it.message ?: "unknown error"}"
+                onSceneGenerated()
+                return@LaunchedEffect
             }
             when {
                 planned.parseError != null -> directorPreviewError = "Plan parse nahi ho saka: ${planned.parseError}"
@@ -2339,8 +2395,14 @@ private fun AssetsScreen(modelUri: String?, onImport: () -> Unit, onClear: () ->
 }
 
 @Composable
-private fun DirectorScreen(onGenerate: (String) -> Unit) {
+private fun DirectorScreen(
+    onGenerate: (String, Boolean) -> Unit,
+    geminiKeySaved: Boolean,
+    onSaveGeminiKey: (String?) -> Unit
+) {
     var prompt by remember { mutableStateOf("Create a futuristic neon city with tall buildings") }
+    var apiKeyInput by remember { mutableStateOf("") }
+    var useGemini by remember { mutableStateOf(false) }
     val presets = listOf(
         "Futuristic city" to "Create a futuristic neon city with tall buildings",
         "Modern office" to "Create a modern office room interior with a desk and display",
@@ -2360,6 +2422,32 @@ private fun DirectorScreen(onGenerate: (String) -> Unit) {
     Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Text("SCENE BRIEF", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("AI PROVIDER", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = useGemini, onCheckedChange = { useGemini = it })
+                Column(Modifier.weight(1f)) {
+                    Text("Use Gemini online", color = Color.White, fontSize = 12.sp)
+                    Text("Requires saved key and your confirmation before sending", color = Muted, fontSize = 9.sp)
+                }
+            }
+            Text(if (geminiKeySaved) "Gemini API key saved securely on this device." else "No Gemini API key saved. Offline mode is ready.", color = if (geminiKeySaved) Cyan else Muted, fontSize = 10.sp)
+            OutlinedTextField(
+                value = apiKeyInput, onValueChange = { apiKeyInput = it.take(300) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Gemini API key") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    if (apiKeyInput.isNotBlank()) {
+                        onSaveGeminiKey(apiKeyInput.trim())
+                        apiKeyInput = ""
+                    }
+                }, enabled = apiKeyInput.isNotBlank()) { Text("Save key securely", color = Cyan) }
+                if (geminiKeySaved) TextButton(onClick = { onSaveGeminiKey(null) }) { Text("Remove key", color = Color(0xFFFF7B86)) }
+            }
+            Spacer(Modifier.height(8.dp))
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = prompt, onValueChange = { prompt = it.take(240) },
@@ -2376,11 +2464,11 @@ private fun DirectorScreen(onGenerate: (String) -> Unit) {
                 }
             }
             Button(
-                onClick = { if (prompt.isNotBlank()) onGenerate(prompt.trim()) },
+                onClick = { if (prompt.isNotBlank()) onGenerate(prompt.trim(), useGemini) },
                 enabled = prompt.isNotBlank(), modifier = Modifier.fillMaxWidth().height(48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Violet)
             ) {
-                Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("Generate editable scene")
+                Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text(if (useGemini) "Request Gemini scene plan" else "Preview offline scene")
             }
         }
     }
