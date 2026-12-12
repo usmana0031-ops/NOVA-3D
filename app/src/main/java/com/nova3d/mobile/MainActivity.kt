@@ -4,6 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import com.google.android.filament.LightManager
+import com.nova3d.mobile.director.AiRequest
+import com.nova3d.mobile.director.OfflineRuleProvider
+import com.nova3d.mobile.director.PlanParser
+import com.nova3d.mobile.director.SceneEngine
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1025,15 +1029,29 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         importedNodeEditsJson = serializeImportedModelNodeEdits(importedModelRoot)
         prefs.edit().putString("imported_node_edits", importedNodeEditsJson).apply()
     }
+    var directorPreview by remember { mutableStateOf<List<com.nova3d.mobile.director.NovaCommand>?>(null) }
+    var directorPreviewText by remember { mutableStateOf("") }
+    var directorPreviewError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(sceneRequestId) {
         if (sceneRequestId > 0) {
-            val generated = generateDirectorScene(scenePrompt)
-            objects = objects + generated
-            selectedObjectId = generated.lastOrNull()?.id
-            selectedObjectIds = generated.map { it.id }.toSet()
-            animationPlaying = false
-            timelineFrame = 0
-            animationStatus = "Generated ${generated.size} editable objects from your offline scene brief."
+            val planned = withContext(Dispatchers.Default) {
+                val state = DirectorSceneAdapter.toDirectorState(objects)
+                val raw = OfflineRuleProvider().plan(AiRequest(scenePrompt, state.summary()))
+                PlanParser.parse(raw)
+            }
+            when {
+                planned.parseError != null -> directorPreviewError = "Plan parse nahi ho saka: ${planned.parseError}"
+                planned.invalid.isNotEmpty() -> directorPreviewError = planned.invalid.joinToString("\\n")
+                planned.askUser != null -> directorPreviewError = planned.askUser
+                planned.commands.isEmpty() -> directorPreviewError = "Offline Director ne koi valid command nahi banayi. Simple supported brief try karein."
+                planned.commands.any { it.name == "set_camera" } -> directorPreviewError = "Camera changes abhi approval preview mein supported nahi; object-scene commands use karein."
+                else -> {
+                    directorPreview = planned.commands
+                    directorPreviewText = planned.commands.joinToString("\\n") { command ->
+                        command.name + if (command.args.isEmpty()) "" else "  " + command.args.entries.joinToString { "${it.key}=${it.value}" }
+                    }
+                }
+            }
             onSceneGenerated()
         }
     }
@@ -2063,6 +2081,54 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     }
     Spacer(Modifier.height(6.dp))
     Text("Tap any grouped object to select its entire group • Transform, reset and delete apply to the whole selected group", color = Muted, fontSize = 10.sp)
+    if (directorPreview != null) {
+        val previewCommands = directorPreview!!
+        AlertDialog(
+            onDismissRequest = { directorPreview = null },
+            title = { Text("Review Director plan") },
+            text = {
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    Text("Offline plan • ${previewCommands.size} command(s). Nothing changes until you approve.", color = Muted, fontSize = 11.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(directorPreviewText, color = Color.White, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val before = objects.toList()
+                    val engine = SceneEngine(DirectorSceneAdapter.toDirectorState(before))
+                    val result = engine.applyAll(previewCommands)
+                    if (result.ok) {
+                        val merged = DirectorSceneAdapter.mergeDirectorState(before, engine.state)
+                        objects = merged
+                        selectedObjectId = merged.lastOrNull()?.id
+                        selectedObjectIds = merged.takeLast((merged.size - before.size).coerceAtLeast(0)).map { it.id }.toSet()
+                        lightEnabled = engine.state.light.enabled
+                        lightPower = engine.state.light.intensity.coerceIn(1000f, 50000f)
+                        animationPlaying = false
+                        timelineFrame = 0
+                        animationStatus = "Director applied ${previewCommands.size} approved command(s). Undo is available."
+                    } else {
+                        animationStatus = "Director apply cancelled: ${result.error ?: "unknown error"}"
+                    }
+                    directorPreview = null
+                }) { Text("Approve & Apply", color = Cyan) }
+            },
+            dismissButton = {
+                TextButton(onClick = { directorPreview = null }) { Text("Discard") }
+            },
+            containerColor = Panel
+        )
+    }
+    if (directorPreviewError != null) {
+        AlertDialog(
+            onDismissRequest = { directorPreviewError = null },
+            title = { Text("Director could not prepare a plan") },
+            text = { Text(directorPreviewError!!, color = Muted) },
+            confirmButton = { TextButton(onClick = { directorPreviewError = null }) { Text("OK") } },
+            containerColor = Panel
+        )
+    }
 }
 
 @Composable
