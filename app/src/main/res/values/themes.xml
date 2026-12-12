@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.NOVA3D" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/nova_ink</item>
+        <item name="android:statusBarColor">@color/nova_ink</item>
+        <item name="android:navigationBarColor">@color/nova_ink</item>
+        <item name="android:colorPrimary">@color/nova_violet</item>
+        <item name="android:colorAccent">@color/nova_violet</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

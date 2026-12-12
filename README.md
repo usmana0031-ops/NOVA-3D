@@ -1,4 +1,10 @@
+<p align="center"><img src="docs/branding/banner.png" alt="NOVA 3D" width="100%"></p>
+
 # NOVA 3D
+
+Native Android 3D scene editor (Kotlin, Jetpack Compose, SceneView/Filament). Personal project, v0.6.1.
+AI Director engine: [docs/DIRECTOR_ENGINE.md](docs/DIRECTOR_ENGINE.md) (logic done, UI wiring pending)
+Roadmap: [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md) | Build on GitHub: [docs/GITHUB_SETUP.md](docs/GITHUB_SETUP.md) | Structure: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 NOVA 3D is a native Android 3D scene editor built with Kotlin, Jetpack Compose and SceneView/Filament. It is not a WebView wrapper.
 
