@@ -887,7 +887,7 @@ private fun Nova3DApp() {
                             selected = "Studio"
                         }
                     })
-                    else -> DirectorScreen(
+                    else -> key(activeProjectId) { DirectorScreen(
                         series = seriesProject,
                         onSeriesChange = { persistSeriesProject(it) },
                         onBuildShot = { prompt ->
@@ -917,7 +917,7 @@ private fun Nova3DApp() {
                                     .onFailure { projectIoMessage = "API key save nahi hui: ${it.message ?: "unknown error"}" }
                             }
                         }
-                    )
+                    ) }
                 }
             }
         }

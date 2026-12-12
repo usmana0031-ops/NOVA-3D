@@ -39,7 +39,7 @@ internal fun SeriesStudioScreen(
     onSeriesChange: (Series) -> Unit,
     onBuildShot: (String) -> Unit
 ) {
-    var script by remember(series.title) { mutableStateOf("") }
+    var script by remember { mutableStateOf("") }
     var characterName by remember(series.title) { mutableStateOf("") }
     var characterDescription by remember(series.title) { mutableStateOf("") }
     var selectedEpisodeNumber by remember(series.title) {
@@ -124,7 +124,7 @@ internal fun SeriesStudioScreen(
             Text("SCRIPT → SCENES → SHOTS", color = SeriesCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             Text("Use headings such as SCENE 1, INT. CASTLE or EXT. FOREST. Blank lines separate shot beats.", color = SeriesMuted, fontSize = 10.sp)
             Spacer(Modifier.height(8.dp))
-            var episodeTitle by remember(series.title) { mutableStateOf("Episode ${(series.episodes.maxOfOrNull { it.number } ?: 0) + 1}") }
+            var episodeTitle by remember { mutableStateOf("Episode ${(series.episodes.maxOfOrNull { it.number } ?: 0) + 1}") }
             OutlinedTextField(value = episodeTitle, onValueChange = { episodeTitle = it.take(80) },
                 modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("New episode title") })
             OutlinedTextField(
