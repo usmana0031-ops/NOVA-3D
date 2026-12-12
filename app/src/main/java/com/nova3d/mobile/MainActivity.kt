@@ -9,6 +9,8 @@ import com.nova3d.mobile.director.OfflineRuleProvider
 import com.nova3d.mobile.director.PlanParser
 import com.nova3d.mobile.director.SceneEngine
 import com.nova3d.mobile.director.GeminiProvider
+import com.nova3d.mobile.director.Series as NovaSeries
+import com.nova3d.mobile.director.SeriesJson
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -618,6 +620,18 @@ private fun Nova3DApp() {
     var projects by remember { mutableStateOf(loadProjects(projectPrefs.getString("projects_json", null))) }
     var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
     var activeProjectName by remember { mutableStateOf(projectPrefs.getString("active_project_name", "Untitled Scene") ?: "Untitled Scene") }
+    var seriesProject by remember(activeProjectId) {
+        mutableStateOf(
+            runCatching {
+                val raw = projectPrefs.getString("series_$activeProjectId", null)
+                if (raw.isNullOrBlank()) NovaSeries(title = activeProjectName) else SeriesJson.fromJson(raw)
+            }.getOrElse { NovaSeries(title = activeProjectName) }
+        )
+    }
+    fun persistSeriesProject(next: NovaSeries) {
+        seriesProject = next
+        projectPrefs.edit().putString("series_$activeProjectId", SeriesJson.toJson(next)).apply()
+    }
     fun persistProjects(next: List<NovaProject>) {
         projects = next
         projectPrefs.edit().putString("projects_json", saveProjects(next)).apply()
@@ -874,6 +888,14 @@ private fun Nova3DApp() {
                         }
                     })
                     else -> DirectorScreen(
+                        series = seriesProject,
+                        onSeriesChange = { persistSeriesProject(it) },
+                        onBuildShot = { prompt ->
+                            directorUseOnline = false
+                            directorPrompt = prompt
+                            directorRequestId++
+                            selected = "Studio"
+                        },
                         onGenerate = { prompt, useOnline ->
                             if (useOnline) {
                                 if (geminiApiKey.isBlank()) projectIoMessage = "Pehle Gemini API key save karein. Key encrypted form mein sirf is device par store hoti hai."
@@ -2397,10 +2419,23 @@ private fun AssetsScreen(modelUri: String?, onImport: () -> Unit, onClear: () ->
 
 @Composable
 private fun DirectorScreen(
+    series: NovaSeries,
+    onSeriesChange: (NovaSeries) -> Unit,
+    onBuildShot: (String) -> Unit,
     onGenerate: (String, Boolean) -> Unit,
     geminiKeySaved: Boolean,
     onSaveGeminiKey: (String?) -> Unit
 ) {
+    var showSeriesStudio by remember { mutableStateOf(false) }
+    if (showSeriesStudio) {
+        TextButton(onClick = { showSeriesStudio = false }) {
+            Icon(Icons.Default.ArrowBack, null, tint = Cyan)
+            Spacer(Modifier.width(6.dp))
+            Text("Back to Director", color = Cyan)
+        }
+        SeriesStudioScreen(series = series, onSeriesChange = onSeriesChange, onBuildShot = onBuildShot)
+        return
+    }
     var prompt by remember { mutableStateOf("Create a futuristic neon city with tall buildings") }
     var apiKeyInput by remember { mutableStateOf("") }
     var useGemini by remember { mutableStateOf(false) }
@@ -2416,7 +2451,14 @@ private fun DirectorScreen(
         "Abstract art" to "Create an abstract geometric art installation"
     )
     Text("NOVA DIRECTOR", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
-    Text("Scene generator", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Scene generator", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        TextButton(onClick = { showSeriesStudio = true }) {
+            Icon(Icons.Default.Movie, null, tint = Cyan)
+            Spacer(Modifier.width(4.dp))
+            Text("Series Studio", color = Cyan)
+        }
+    }
     Spacer(Modifier.height(6.dp))
     Text("Turn a short brief into editable 3D primitive objects. This generator runs locally and works offline; it is not a connected generative-AI model.", color = Muted, fontSize = 11.sp)
     Spacer(Modifier.height(14.dp))
