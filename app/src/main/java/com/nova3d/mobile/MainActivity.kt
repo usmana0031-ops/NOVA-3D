@@ -427,6 +427,32 @@ internal fun generateDirectorScene(prompt: String): List<ScenePrimitive> {
     return result
 }
 
+internal fun directorCommandsFromPrimitives(
+    primitives: List<ScenePrimitive>,
+    firstId: Int
+): List<com.nova3d.mobile.director.NovaCommand> = buildList {
+    fun validated(name: String, args: Map<String, Any?>) {
+        when (val result = com.nova3d.mobile.director.CommandRegistry.validate(name, args)) {
+            is com.nova3d.mobile.director.ValidationResult.Ok -> add(result.command)
+            is com.nova3d.mobile.director.ValidationResult.Error -> error(result.message)
+        }
+    }
+    primitives.forEachIndexed { index, obj ->
+        val id = "obj${firstId + index}"
+        validated("add_object", mapOf(
+            "type" to obj.type, "name" to obj.name, "color" to obj.colorHex,
+            "x" to obj.x, "y" to obj.y, "z" to obj.z
+        ))
+        validated("scale", mapOf(
+            "target" to id, "x" to obj.scale * obj.scaleX,
+            "y" to obj.scale * obj.scaleY, "z" to obj.scale * obj.scaleZ
+        ))
+        validated("set_material", mapOf(
+            "target" to id, "metallic" to obj.metallic, "roughness" to obj.roughness
+        ))
+    }
+}
+
 private fun exportNovaPrimitivesToGlb(objects: List<ScenePrimitive>): ByteArray {
     val visible = objects.filter { it.visible }
     require(visible.isNotEmpty()) { "There are no visible NOVA primitives to export." }
@@ -1037,7 +1063,14 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             val planned = withContext(Dispatchers.Default) {
                 val state = DirectorSceneAdapter.toDirectorState(objects)
                 val raw = OfflineRuleProvider().plan(AiRequest(scenePrompt, state.summary()))
-                PlanParser.parse(raw)
+                val parsed = PlanParser.parse(raw)
+                if (parsed.askUser != null && parsed.parseError == null) {
+                    // Reuse the existing procedural scene generator as an offline fallback,
+                    // then route its output through the same validated command/approval path.
+                    val generated = generateDirectorScene(scenePrompt)
+                    val commands = directorCommandsFromPrimitives(generated, state.nextId)
+                    if (commands.isNotEmpty()) parsed.copy(commands = commands, askUser = null, done = true) else parsed
+                } else parsed
             }
             when {
                 planned.parseError != null -> directorPreviewError = "Plan parse nahi ho saka: ${planned.parseError}"
