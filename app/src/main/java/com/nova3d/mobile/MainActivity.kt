@@ -620,7 +620,7 @@ private fun Nova3DApp() {
     var projects by remember { mutableStateOf(loadProjects(projectPrefs.getString("projects_json", null))) }
     var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
     val activeScenePrefs = remember(activeProjectId) {
-        val scoped = context.getSharedPreferences("nova3d_scene_$activeProjectId", android.content.Context.MODE_PRIVATE)
+        val scoped = context.getSharedPreferences(projectScenePreferencesName(activeProjectId), android.content.Context.MODE_PRIVATE)
         if (!scoped.getBoolean("_scene_initialized", false)) {
             val editor = scoped.edit()
             if (activeProjectId == "default") {
@@ -689,7 +689,7 @@ private fun Nova3DApp() {
     }
     fun openProject(project: NovaProject) {
         // Each project owns an independent scene preference file.
-        val scenePrefs = context.getSharedPreferences("nova3d_scene_${project.id}", android.content.Context.MODE_PRIVATE)
+        val scenePrefs = context.getSharedPreferences(projectScenePreferencesName(project.id), android.content.Context.MODE_PRIVATE)
         scenePrefs.edit()
             .putFloat("x", 0f).putFloat("y", 0f).putFloat("z", 0f)
             .putFloat("rx", 0f).putFloat("ry", 0f).putFloat("rz", 0f)
@@ -1052,7 +1052,7 @@ private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: St
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(projectId) {
-        val scoped = context.getSharedPreferences("nova3d_scene_$projectId", android.content.Context.MODE_PRIVATE)
+        val scoped = context.getSharedPreferences(projectScenePreferencesName(projectId), android.content.Context.MODE_PRIVATE)
         if (!scoped.getBoolean("_scene_initialized", false)) {
             if (projectId == "default") {
                 val legacy = context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE)
