@@ -1944,6 +1944,7 @@ private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: St
                     .putString("objects_json", saveSceneObjects(objects))
                     .putString("animation_json", saveAnimationKeyframes(animationFrames))
                     .putString("animation_easing", animationEasing)
+                    .putString("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
                     .putString("imported_node_edits", importedNodeEditsJson)
                     .apply()
                 val snapshot = JSONObject().apply {
@@ -1955,6 +1956,7 @@ private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: St
                     put("model_uri",modelUri ?: ""); put("objects_json",saveSceneObjects(objects))
                     put("animation_json", saveAnimationKeyframes(animationFrames))
                     put("animation_easing", animationEasing)
+                    put("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
                     put("imported_node_edits", importedNodeEditsJson)
                 }.toString()
                 onSaveProject(projectId, snapshot)
