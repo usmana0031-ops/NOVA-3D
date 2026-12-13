@@ -756,16 +756,25 @@ private fun Nova3DApp() {
     }
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { selectedUri ->
-            val permissionResult = runCatching {
+            val durableGlbUri = runCatching {
+                ProjectAssetStorage.persistGlbIfApplicable(context, selectedUri, activeProjectId)
+            }.getOrElse { error ->
+                importWarning = "The GLB could not be copied into NOVA 3D storage: ${error.message ?: "unknown error"}"
+                null
+            }
+            val permissionResult = if (durableGlbUri == null) runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     selectedUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            }
-            modelUri = selectedUri.toString()
+            } else Result.success(Unit)
+            val resolvedUri = durableGlbUri ?: selectedUri
+            modelUri = resolvedUri.toString()
             rigPreviewUri = null
-            projectPrefs.edit().putString("model_uri", selectedUri.toString()).putString("imported_node_edits", "[]").apply()
+            projectPrefs.edit().putString("model_uri", resolvedUri.toString()).putString("imported_node_edits", "[]").apply()
             selected = "Studio"
-            if (permissionResult.isFailure) {
+            if (durableGlbUri != null) {
+                projectIoMessage = "GLB copied into NOVA 3D's private project storage."
+            } else if (permissionResult.isFailure) {
                 importWarning = "This file provider did not grant permanent access. The model may need to be imported again after restarting NOVA 3D."
             }
         }
