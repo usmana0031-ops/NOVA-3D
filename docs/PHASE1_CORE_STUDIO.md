@@ -30,7 +30,7 @@ Phase 1 must reach 100% against the acceptance criteria below before Phase 2 beg
 - [ ] Verify camera, selection, gizmos, object transforms, material editing and viewport gestures on Android 12 hardware. This cannot be established by CI alone.
 - [ ] Verify invalid/corrupt GLB and project-file handling without crashes or silent data loss.
 - [ ] Verify export output by reopening generated OBJ/GLB and project files in an independent compatible viewer.
-- [ ] Add/extend automated regression tests for all fixes and critical state transitions. GLB validation, portable bundle codec and project-library isolation tests have been added; CI verification passed for the prior project-isolation commits; delayed autosave project-name ownership fix is now committed and awaiting CI; projected face-picking tests are now added.
+- [ ] Add/extend automated regression tests for all fixes and critical state transitions. GLB validation, portable bundle codec and project-library isolation tests have been added; CI verification passed for the project-isolation and delayed autosave project-name ownership fixes; Mesh Lab strict index parsing and serializer limits are now committed and awaiting CI; projected face-picking tests are now added.
 
 ## Phase 1 acceptance gate
 
@@ -53,4 +53,4 @@ Phase 1 is 100% only when:
 
 - Audit and acceptance criteria: complete.
 - Implementation: camera-animation restore fix; durable local GLB copy and full container validation; portable ZIP bundle codec with embedded GLB, legacy JSON import compatibility, and app-private asset restoration. Automated tests cover GLB structure and bundle round trips.
-- Phase 1 completion: 26% (single-file GLB portability, camera timeline undo/redo, project-ID-safe autosave, per-project editor preference namespaces with legacy default-project migration, delayed autosave project-name ownership, and projected face-picking regression tests are implemented; CI for the latest autosave fix is pending, multi-file glTF and broader editor/state audit remain open).
+- Phase 1 completion: 26% (single-file GLB portability, camera timeline undo/redo, project-ID-safe autosave, per-project editor preference namespaces with legacy default-project migration, delayed autosave project-name ownership, strict Mesh Lab face-index parsing, serializer/parser face-size parity, and projected face-picking regression tests are implemented; CI for the latest Mesh Lab hardening is pending, multi-file glTF and broader editor/state audit remain open).
