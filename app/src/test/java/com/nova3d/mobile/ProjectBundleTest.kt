@@ -37,6 +37,18 @@ class ProjectBundleTest {
         assertEquals("Test", contents.manifest.getString("project_name"))
     }
 
+    @Test
+    fun packingDoesNotMutateTheCallersManifest() {
+        val source = manifest().apply {
+            getJSONObject("snapshot").put("model_asset", "assets/model.glb")
+        }
+        val original = source.toString()
+
+        ProjectBundle.pack(source, null)
+
+        assertEquals(original, source.toString())
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsInvalidEmbeddedGlb() {
         ProjectBundle.pack(manifest(), byteArrayOf(1, 2, 3))
