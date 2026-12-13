@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.File
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -36,15 +37,8 @@ internal object ProjectAssetStorage {
             temporary.outputStream().buffered().use { output -> input.copyTo(output) }
         } ?: error("Android could not read the selected GLB file.")
 
-        val header = ByteArray(12)
-        val valid = temporary.inputStream().use { input ->
-            var offset = 0
-            while (offset < header.size) {
-                val count = input.read(header, offset, header.size - offset)
-                if (count < 0) break
-                offset += count
-            }
-            offset == header.size && isValidGlbV2Header(header, temporary.length())
+        val valid = temporary.inputStream().buffered().use { input ->
+            isValidGlbV2Container(input, temporary.length())
         }
         if (!valid) {
             temporary.delete()
@@ -68,5 +62,48 @@ internal object ProjectAssetStorage {
         val version = buffer.int
         val declaredLength = buffer.int.toLong() and 0xffffffffL
         return magic == 0x46546C67 && version == 2 && declaredLength == actualLength
+    }
+
+    /**
+     * Validates the complete GLB container layout without loading the model into memory.
+     * GLB 2.0 requires a JSON chunk first; all chunk headers and payloads must fit
+     * inside the declared container and chunk lengths are 4-byte aligned.
+     */
+    internal fun isValidGlbV2Container(input: InputStream, actualLength: Long): Boolean {
+        if (actualLength < 20L) return false
+        fun readExact(size: Int): ByteArray? {
+            val bytes = ByteArray(size)
+            var offset = 0
+            while (offset < size) {
+                val count = input.read(bytes, offset, size - offset)
+                if (count < 0) return null
+                offset += count
+            }
+            return bytes
+        }
+        val header = readExact(12) ?: return false
+        if (!isValidGlbV2Header(header, actualLength)) return false
+        var consumed = 12L
+        var chunkIndex = 0
+        while (consumed < actualLength) {
+            val chunkHeader = readExact(8) ?: return false
+            consumed += 8L
+            val chunk = ByteBuffer.wrap(chunkHeader).order(ByteOrder.LITTLE_ENDIAN)
+            val chunkLength = chunk.int.toLong() and 0xffffffffL
+            val chunkType = chunk.int
+            if (chunkLength == 0L || chunkLength % 4L != 0L) return false
+            if (chunkLength > actualLength - consumed) return false
+            if (chunkIndex == 0 && chunkType != 0x4E4F534A) return false // JSON
+            var remaining = chunkLength
+            val skipBuffer = ByteArray(8192)
+            while (remaining > 0L) {
+                val count = input.read(skipBuffer, 0, minOf(skipBuffer.size.toLong(), remaining).toInt())
+                if (count < 0) return false
+                remaining -= count.toLong()
+            }
+            consumed += chunkLength
+            chunkIndex++
+        }
+        return consumed == actualLength && chunkIndex > 0
     }
 }
