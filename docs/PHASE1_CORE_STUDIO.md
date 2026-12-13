@@ -21,10 +21,12 @@ Phase 1 must reach 100% against the acceptance criteria below before Phase 2 beg
 
 - [ ] Mesh Lab is a separate workbench, not integrated with the main Filament viewport or imported GLB node graph.
 - [ ] Mesh Lab face selection is step-through Previous/Next, not direct 3D viewport selection.
-- [ ] Imported GLB source is referenced by device content URI and is not embedded in portable project JSON.
+- [ ] Imported GLB is copied into app-private per-project storage on import (new fix; CI/device verification pending). Portable project JSON still does not embed the asset, so cross-device export/import remains open.
+- [ ] JSON glTF files may reference external buffers/textures; they still rely on a persisted document-provider URI until a complete multi-file asset bundle is implemented.
 - [ ] Core editor source is heavily concentrated in MainActivity.kt; extract only behind tested, behaviour-preserving boundaries.
 - [ ] Complete audit of project switching, save/restore, undo/redo, autosave and imported-model edits for cross-project data leakage.
 - [x] Fix camera-animation timeline restore on project open/switch; empty/legacy snapshots now clear it safely. Unit tests added for populated, missing and blank payloads.
+- [ ] Copy imported GLB 2.0 assets into app-private per-project storage; validate the GLB header and add regression tests (implementation committed; CI pending).
 - [ ] Verify camera, selection, gizmos, object transforms, material editing and viewport gestures on Android 12 hardware.
 - [ ] Verify invalid/corrupt GLB and project-file handling without crashes or silent data loss.
 - [ ] Verify export output by reopening generated OBJ/GLB and project files in an independent compatible viewer.
@@ -50,5 +52,5 @@ Phase 1 is 100% only when:
 ## Progress
 
 - Audit and acceptance criteria: complete.
-- Implementation: first persistence fix committed on the Phase 1 branch; CI is queued.
+- Implementation: camera-animation restore fix and durable local GLB-copy implementation committed on the Phase 1 branch; CI verification pending.
 - Phase 1 completion: 5% (one narrow regression fix; this is not a phase completion claim).
