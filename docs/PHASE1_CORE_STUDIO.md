@@ -20,7 +20,7 @@ Phase 1 must reach 100% against the acceptance criteria below before Phase 2 beg
 ## Known gaps / limitations requiring Phase 1 work or explicit verification
 
 - [ ] Mesh Lab is a separate workbench, not integrated with the main Filament viewport or imported GLB node graph.
-- [ ] Mesh Lab face selection is step-through Previous/Next, not direct 3D viewport selection.
+- [ ] Mesh Lab already supports tap-to-select against projected 2D face polygons in its own Canvas viewport (with approximate painter-order depth sorting); this is not true 3D ray/triangle picking and is not connected to the main Filament viewport. Polygon hit-test regression tests added.
 - [ ] Imported GLB is copied into app-private per-project storage on import; portable `.nova3d` ZIP bundles now embed a single-file GLB and restore it into the imported project's private storage. Automated codec tests are added; CI/device verification remains pending. Legacy `.nova3d.json` imports remain supported. Multi-file JSON glTF dependencies are not yet bundled.
 - [ ] JSON glTF files may reference external buffers/textures; they still rely on a persisted document-provider URI until a complete multi-file asset bundle is implemented.
 - [ ] Core editor source is heavily concentrated in MainActivity.kt; extract only behind tested, behaviour-preserving boundaries.
@@ -30,7 +30,7 @@ Phase 1 must reach 100% against the acceptance criteria below before Phase 2 beg
 - [ ] Verify camera, selection, gizmos, object transforms, material editing and viewport gestures on Android 12 hardware. This cannot be established by CI alone.
 - [ ] Verify invalid/corrupt GLB and project-file handling without crashes or silent data loss.
 - [ ] Verify export output by reopening generated OBJ/GLB and project files in an independent compatible viewer.
-- [ ] Add/extend automated regression tests for all fixes and critical state transitions. GLB validation, portable bundle codec and project-library isolation tests have been added; latest CI verification for the newest commits is pending.
+- [ ] Add/extend automated regression tests for all fixes and critical state transitions. GLB validation, portable bundle codec and project-library isolation tests have been added; latest CI verification for the newest commits is pending; projected face-picking tests are now added.
 
 ## Phase 1 acceptance gate
 
@@ -53,4 +53,4 @@ Phase 1 is 100% only when:
 
 - Audit and acceptance criteria: complete.
 - Implementation: camera-animation restore fix; durable local GLB copy and full container validation; portable ZIP bundle codec with embedded GLB, legacy JSON import compatibility, and app-private asset restoration. Automated tests cover GLB structure and bundle round trips.
-- Phase 1 completion: 25% (single-file GLB portability, camera timeline undo/redo coverage, and project-ID-safe autosave helper with unit tests are implemented; newest CI is pending, multi-file glTF and broader editor/state audit remain open).
+- Phase 1 completion: 26% (single-file GLB portability, camera timeline undo/redo, project-ID-safe autosave helper and projected face-picking regression tests are implemented; newest CI is pending, multi-file glTF and broader editor/state audit remain open).
