@@ -7,10 +7,15 @@ import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.UUID
 
 /**
  * Copies imported binary glTF assets into app-private storage so project references
  * survive temporary document-provider URI grants and app restarts.
+ *
+ * Each import receives a unique filename. Replacing a fixed model.glb path can leave
+ * SceneView's location-keyed model instance pointing at the previous in-memory asset
+ * when a user imports or sends another model into the same project.
  *
  * JSON glTF files are intentionally left on the original SAF URI: they may reference
  * external buffers or textures that must be packaged together in a later asset-bundle step.
@@ -27,54 +32,52 @@ internal object ProjectAssetStorage {
         val isGlb = displayName.endsWith(".glb", ignoreCase = true) || mimeType.equals("model/gltf-binary", true)
         if (!isGlb) return null
 
-        val safeProjectId = projectId.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "default" }
-        val directory = File(context.filesDir, "projects/$safeProjectId/assets")
-        check(directory.exists() || directory.mkdirs()) { "Could not create the project asset directory." }
-        val destination = File(directory, "model.glb")
-        val temporary = File(directory, "model.glb.tmp")
-        temporary.delete()
-        resolver.openInputStream(source)?.use { input ->
-            temporary.outputStream().buffered().use { output -> input.copyTo(output) }
-        } ?: error("Android could not read the selected GLB file.")
+        val directory = projectAssetDirectory(context, projectId)
+        val destination = File(directory, newModelAssetFileName())
+        val temporary = File(directory, destination.name + ".tmp")
+        try {
+            resolver.openInputStream(source)?.use { input ->
+                temporary.outputStream().buffered().use { output -> input.copyTo(output) }
+            } ?: error("Android could not read the selected GLB file.")
 
-        val valid = temporary.inputStream().buffered().use { input ->
-            isValidGlbV2Container(input, temporary.length())
+            val valid = temporary.inputStream().buffered().use { input ->
+                isValidGlbV2Container(input, temporary.length())
+            }
+            if (!valid) error("The selected file is not a valid GLB 2.0 binary.")
+            check(temporary.renameTo(destination)) { "Could not finalize the copied project GLB asset." }
+            return Uri.fromFile(destination)
+        } finally {
+            if (temporary.exists()) temporary.delete()
         }
-        if (!valid) {
-            temporary.delete()
-            error("The selected file is not a valid GLB 2.0 binary.")
-        }
-        if (destination.exists() && !destination.delete()) {
-            temporary.delete()
-            error("Could not replace the previous project GLB asset.")
-        }
-        check(temporary.renameTo(destination)) {
-            temporary.delete()
-            "Could not finalize the copied project GLB asset."
-        }
-        return Uri.fromFile(destination)
     }
 
     fun storeImportedGlbBytes(context: Context, projectId: String, bytes: ByteArray): Uri {
         require(isValidGlbV2Container(bytes.inputStream(), bytes.size.toLong())) {
             "The embedded project model is not a valid GLB 2.0 file."
         }
+        val directory = projectAssetDirectory(context, projectId)
+        val destination = File(directory, newModelAssetFileName())
+        val temporary = File(directory, destination.name + ".tmp")
+        try {
+            temporary.writeBytes(bytes)
+            check(temporary.renameTo(destination)) {
+                "Could not finalize the restored project GLB asset."
+            }
+            return Uri.fromFile(destination)
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
+    }
+
+    private fun projectAssetDirectory(context: Context, projectId: String): File {
         val safeProjectId = projectId.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "default" }
         val directory = File(context.filesDir, "projects/$safeProjectId/assets")
         check(directory.exists() || directory.mkdirs()) { "Could not create the project asset directory." }
-        val destination = File(directory, "model.glb")
-        val temporary = File(directory, "model.glb.tmp")
-        temporary.writeBytes(bytes)
-        if (destination.exists() && !destination.delete()) {
-            temporary.delete()
-            error("Could not replace the previous project GLB asset.")
-        }
-        check(temporary.renameTo(destination)) {
-            temporary.delete()
-            "Could not finalize the restored project GLB asset."
-        }
-        return Uri.fromFile(destination)
+        return directory
     }
+
+    /** Unique per import so a new asset always changes the URI observed by the viewport. */
+    internal fun newModelAssetFileName(): String = "model_${UUID.randomUUID()}.glb"
 
     internal fun isValidGlbV2Header(header: ByteArray, actualLength: Long): Boolean {
         if (header.size < 12 || actualLength < 12) return false
