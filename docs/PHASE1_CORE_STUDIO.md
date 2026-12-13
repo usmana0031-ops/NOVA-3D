@@ -1,0 +1,53 @@
+# NOVA 3D — Phase 1: Core Studio Completion
+
+Base: `main` at `a699dc27524d90fe5e0e0333f53da99dd4556987`
+Working branch: `phase-1-core-studio`
+
+## Rule
+Phase 1 must reach 100% against the acceptance criteria below before Phase 2 begins. Existing working features must be preserved. Every implementation task must have tests, a successful Android CI build, and a documented limitation where physical-device verification is still required. Do not mark a feature complete from source presence alone.
+
+## Verified baseline from current main source and README
+
+- [x] Native Android / Compose / SceneView-Filament app foundation exists.
+- [x] Primitive scene objects, selection, transforms, materials, hierarchy actions and camera presets are documented.
+- [x] Project library and JSON import/export exist; project data is persisted locally.
+- [x] Basic primitive transform keyframe timeline and playback exist.
+- [x] OBJ / GLB primitive export and imported GLB hierarchy editing are documented.
+- [x] Offline still-image renderer and separate Mesh Lab workbench exist.
+- [x] GitHub Actions run #295 completed successfully for the current main commit; this is CI evidence, not device QA.
+- [x] Director/Series screens exist in source; they are not Phase 1 completion criteria.
+
+## Known gaps / limitations requiring Phase 1 work or explicit verification
+
+- [ ] Mesh Lab is a separate workbench, not integrated with the main Filament viewport or imported GLB node graph.
+- [ ] Mesh Lab face selection is step-through Previous/Next, not direct 3D viewport selection.
+- [ ] Imported GLB source is referenced by device content URI and is not embedded in portable project JSON.
+- [ ] Core editor source is heavily concentrated in MainActivity.kt; extract only behind tested, behaviour-preserving boundaries.
+- [ ] Audit project switching, save/restore, undo/redo, autosave, imported-model edits and animation persistence for cross-project data leakage.
+- [ ] Verify camera, selection, gizmos, object transforms, material editing and viewport gestures on Android 12 hardware.
+- [ ] Verify invalid/corrupt GLB and project-file handling without crashes or silent data loss.
+- [ ] Verify export output by reopening generated OBJ/GLB and project files in an independent compatible viewer.
+- [ ] Add/extend automated regression tests for all fixes and critical state transitions.
+
+## Phase 1 acceptance gate
+
+Phase 1 is 100% only when:
+1. Every item in the known-gap list is fixed or explicitly demonstrated as not applicable with a documented reason and test evidence.
+2. Core scene editing and project persistence pass automated regression tests.
+3. Android debug build and unit tests pass in GitHub Actions on the final Phase 1 commit.
+4. No existing working feature is knowingly regressed.
+5. Physical-device checks are reported honestly; CI success must not be described as device QA.
+
+## Work order
+
+1. Audit project-state ownership and project-switch/save/restore paths; add regression tests before changing behaviour.
+2. Close project portability gap for imported GLB assets without breaking existing project JSON compatibility.
+3. Define and implement a tested integration boundary between Mesh Lab mesh data and the main Studio scene/viewport; do not fake direct face picking if the renderer API cannot support it.
+4. Improve core editor module boundaries in small, tested extractions only after state ownership is understood.
+5. Run complete CI and record device verification status.
+
+## Progress
+
+- Audit and acceptance criteria: complete.
+- Implementation: not yet complete.
+- Phase 1 completion: 0% implementation (planning/audit is not counted as feature completion).
