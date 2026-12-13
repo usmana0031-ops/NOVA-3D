@@ -62,3 +62,10 @@ Phase 1 is 100% only when:
 - Enforce an overall bundle-size ceiling before unpacking.
 - Remove stale `model_asset` references when exporting without an embedded model; reject unsupported asset paths during import.
 - Added regression tests for stale asset references, unsupported paths, and oversized manifests. CI verification is pending.
+
+
+### CI regression correction
+
+- The first new bundle regression run exposed a test/implementation mismatch: export sanitization removed an unsupported `model_asset` value before validation, so the invalid-path test did not observe rejection.
+- Export now validates any pre-existing `model_asset` value before sanitizing device-specific fields. Export and import both enforce the overall bundle-size ceiling.
+- Re-run verification is tracked by GitHub Actions run #353; do not treat the earlier #350–#352 failures as passing.
