@@ -55,6 +55,27 @@ internal object ProjectAssetStorage {
         return Uri.fromFile(destination)
     }
 
+    fun storeImportedGlbBytes(context: Context, projectId: String, bytes: ByteArray): Uri {
+        require(isValidGlbV2Container(bytes.inputStream(), bytes.size.toLong())) {
+            "The embedded project model is not a valid GLB 2.0 file."
+        }
+        val safeProjectId = projectId.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "default" }
+        val directory = File(context.filesDir, "projects/$safeProjectId/assets")
+        check(directory.exists() || directory.mkdirs()) { "Could not create the project asset directory." }
+        val destination = File(directory, "model.glb")
+        val temporary = File(directory, "model.glb.tmp")
+        temporary.writeBytes(bytes)
+        if (destination.exists() && !destination.delete()) {
+            temporary.delete()
+            error("Could not replace the previous project GLB asset.")
+        }
+        check(temporary.renameTo(destination)) {
+            temporary.delete()
+            "Could not finalize the restored project GLB asset."
+        }
+        return Uri.fromFile(destination)
+    }
+
     internal fun isValidGlbV2Header(header: ByteArray, actualLength: Long): Boolean {
         if (header.size < 12 || actualLength < 12) return false
         val buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
