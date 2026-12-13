@@ -16,15 +16,20 @@ internal object ProjectBundle {
     private const val MODEL = "assets/model.glb"
     private const val MAX_MANIFEST_BYTES = 8 * 1024 * 1024
     private const val MAX_MODEL_BYTES = 512L * 1024L * 1024L
+    private const val MAX_BUNDLE_BYTES = MAX_MODEL_BYTES + MAX_MANIFEST_BYTES + 16L * 1024L * 1024L
 
     data class Contents(val manifest: JSONObject, val modelGlb: ByteArray?)
 
     fun pack(manifest: JSONObject, modelGlb: ByteArray?): ByteArray {
-        if (modelGlb != null) require(validGlb(modelGlb)) { "Project model asset is not a valid GLB 2.0 file." }
+        if (modelGlb != null) {
+            require(modelGlb.size.toLong() <= MAX_MODEL_BYTES) { "Project model asset exceeds the allowed size." }
+            require(validGlb(modelGlb)) { "Project model asset is not a valid GLB 2.0 file." }
+        }
         val portableManifest = JSONObject(manifest.toString())
         val snapshot = portableManifest.optJSONObject("snapshot")
         if (snapshot != null) {
             snapshot.remove("model_uri")
+            snapshot.remove("model_asset")
             if (modelGlb != null) snapshot.put("model_asset", MODEL)
         }
         val output = ByteArrayOutputStream()
@@ -66,7 +71,9 @@ internal object ProjectBundle {
         val manifest = JSONObject(raw.toString(Charsets.UTF_8))
         require(manifest.optString("format") == "nova3d") { "This is not a NOVA 3D project." }
         val snapshot = manifest.optJSONObject("snapshot") ?: error("Project snapshot is missing.")
-        if (snapshot.optString("model_asset") == MODEL) {
+        val modelAsset = snapshot.optString("model_asset")
+        require(modelAsset.isBlank() || modelAsset == MODEL) { "Project bundle references an unsupported model asset." }
+        if (modelAsset == MODEL) {
             require(modelBytes != null) { "Project model asset is missing." }
             require(validGlb(modelBytes!!)) { "Project model asset is not a valid GLB 2.0 file." }
         } else {
