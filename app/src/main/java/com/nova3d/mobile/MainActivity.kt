@@ -963,7 +963,16 @@ private fun Nova3DApp() {
                             }
                         })
                     "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; activeScenePrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
-                    "Mesh Lab" -> MeshWorkbenchScreen()
+                    "Mesh Lab" -> MeshWorkbenchScreen(onOpenInStudio = { bytes ->
+                        val stored = ProjectAssetStorage.storeImportedGlbBytes(context, activeProjectId, bytes)
+                        modelUri = stored.toString()
+                        activeScenePrefs.edit()
+                            .putString("model_uri", modelUri)
+                            .putString("imported_node_edits", "[]")
+                            .apply()
+                        rigPreviewUri = null
+                        selected = "Studio"
+                    })
                     "Advanced" -> AdvancedToolsScreen(loadSceneObjects(activeScenePrefs.getString("objects_json", null)), onPreviewInFilament = { bytes ->
                         previewScope.launch {
                             val previewFile = withContext(Dispatchers.IO) {
