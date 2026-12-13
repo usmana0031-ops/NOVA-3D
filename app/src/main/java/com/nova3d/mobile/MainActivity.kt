@@ -598,7 +598,9 @@ private data class SceneHistorySnapshot(
     val objects: List<ScenePrimitive>,
     val lightEnabled: Boolean,
     val lightPower: Float,
-    val animationFrames: List<NovaKeyframe>
+    val animationFrames: List<NovaKeyframe>,
+    val cameraKeyframes: List<CameraKeyframe>,
+    val animationEasing: String
 )
 
 class MainActivity : ComponentActivity() {
@@ -1047,12 +1049,13 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     var historyApplying by remember { mutableStateOf(false) }
     fun currentHistorySnapshot() = SceneHistorySnapshot(
         x, y, z, rx, ry, rz, uniformScale, objects.toList(),
-        lightEnabled, lightPower, animationFrames.toList()
+        lightEnabled, lightPower, animationFrames.toList(),
+        cameraKeyframes.toList(), animationEasing
     )
     var lastHistorySnapshot by remember { mutableStateOf(currentHistorySnapshot()) }
 
     // Capture completed edits after a short debounce so slider drags become one history step.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, objects, lightEnabled, lightPower, animationFrames) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, objects, lightEnabled, lightPower, animationFrames, cameraKeyframes, animationEasing) {
         val current = currentHistorySnapshot()
         delay(450)
         if (!historyApplying && current != lastHistorySnapshot) {
@@ -1076,6 +1079,8 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         lightEnabled = snapshot.lightEnabled
         lightPower = snapshot.lightPower
         animationFrames = snapshot.animationFrames
+        cameraKeyframes = snapshot.cameraKeyframes
+        animationEasing = snapshot.animationEasing
         lastHistorySnapshot = snapshot
     }
     fun undoScene() {
