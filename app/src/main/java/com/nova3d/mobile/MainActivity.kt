@@ -120,7 +120,7 @@ private fun restoreImportedModelNodeEdits(root: SceneModelNode?, raw: String?) {
     }
 }
 
-private data class NovaProject(val id: String, val name: String, val snapshot: String = "", val updatedAt: Long = System.currentTimeMillis())
+
 
 internal data class ScenePrimitive(
     val id: String, val name: String, val type: String,
@@ -848,10 +848,10 @@ private fun Nova3DApp() {
 
                 when (selected) {
                     "Studio" -> key(activeProjectId) {
-                        StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null }, projectName = activeProjectName,
+                        StudioScreen(projectId = activeProjectId, modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null }, projectName = activeProjectName,
                             geminiApiKey = geminiApiKey, sceneUseOnline = directorUseOnline,
-                            onSaveProject = { snapshot ->
-                                persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
+                            onSaveProject = { projectId, snapshot ->
+                                persistProjects(upsertProjectSnapshot(projects, projectId, activeProjectName, snapshot))
                             },
                             onExportProject = { snapshot ->
                                 val manifest = JSONObject().apply {
@@ -997,7 +997,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, geminiApiKey: String, sceneUseOnline: Boolean, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, geminiApiKey: String, sceneUseOnline: Boolean, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String, String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
@@ -1136,7 +1136,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             put("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
             put("imported_node_edits", importedNodeEditsJson)
         }.toString()
-        onSaveProject(snapshot)
+        onSaveProject(projectId, snapshot)
         autoSaveStatus = "Auto-saved"
     }
     var selectedObjectId by remember { mutableStateOf<String?>(null) }
