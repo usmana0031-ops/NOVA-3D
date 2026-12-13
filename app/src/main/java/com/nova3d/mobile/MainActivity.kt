@@ -1060,28 +1060,9 @@ private fun Nova3DApp() {
 private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, geminiApiKey: String, sceneUseOnline: Boolean, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String, String, String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Nova3DApp owns per-project initialization and legacy migration. StudioScreen only reads that namespace.
     val prefs = remember(projectId) {
-        val scoped = context.getSharedPreferences(projectScenePreferencesName(projectId), android.content.Context.MODE_PRIVATE)
-        if (!scoped.getBoolean("_scene_initialized", false)) {
-            if (projectId == "default") {
-                val legacy = context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE)
-                val editor = scoped.edit()
-                legacy.all.forEach { (key, value) ->
-                    when (value) {
-                        is String -> editor.putString(key, value)
-                        is Boolean -> editor.putBoolean(key, value)
-                        is Int -> editor.putInt(key, value)
-                        is Long -> editor.putLong(key, value)
-                        is Float -> editor.putFloat(key, value)
-                        is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
-                    }
-                }
-                editor.putBoolean("_scene_initialized", true).apply()
-            } else {
-                scoped.edit().putBoolean("_scene_initialized", true).apply()
-            }
-        }
-        scoped
+        context.getSharedPreferences(projectScenePreferencesName(projectId), android.content.Context.MODE_PRIVATE)
     }
     // Camera orbit home pose and user-saved view are stored per project.
     var cameraEyeX by remember { mutableFloatStateOf(prefs.getFloat("camera_eye_x", 0f)) }
