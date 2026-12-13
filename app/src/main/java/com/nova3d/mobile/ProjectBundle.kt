@@ -1,0 +1,91 @@
+package com.nova3d.mobile
+
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+/**
+ * Portable NOVA project container. The manifest remains JSON and the optional imported
+ * GLB is embedded as a separate asset entry instead of exporting a device-specific URI.
+ */
+internal object ProjectBundle {
+    private const val MANIFEST = "project.json"
+    private const val MODEL = "assets/model.glb"
+    private const val MAX_MANIFEST_BYTES = 8 * 1024 * 1024
+    private const val MAX_MODEL_BYTES = 512L * 1024L * 1024L
+
+    data class Contents(val manifest: JSONObject, val modelGlb: ByteArray?)
+
+    fun pack(manifest: JSONObject, modelGlb: ByteArray?): ByteArray {
+        if (modelGlb != null) require(validGlb(modelGlb)) { "Project model asset is not a valid GLB 2.0 file." }
+        val portableManifest = JSONObject(manifest.toString())
+        val snapshot = portableManifest.optJSONObject("snapshot")
+        if (snapshot != null && modelGlb != null) snapshot.put("model_asset", MODEL).remove("model_uri")
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { zip ->
+            zip.putNextEntry(ZipEntry(MANIFEST))
+            zip.write(portableManifest.toString().toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+            if (modelGlb != null) {
+                zip.putNextEntry(ZipEntry(MODEL))
+                zip.write(modelGlb)
+                zip.closeEntry()
+            }
+        }
+        return output.toByteArray()
+    }
+
+    fun unpack(bytes: ByteArray): Contents {
+        var manifestBytes: ByteArray? = null
+        var modelBytes: ByteArray? = null
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                require(!entry.isDirectory) { "Project bundle contains an unexpected directory entry." }
+                when (entry.name) {
+                    MANIFEST -> {
+                        require(manifestBytes == null) { "Project bundle contains duplicate manifests." }
+                        manifestBytes = readBounded(zip, MAX_MANIFEST_BYTES.toLong())
+                    }
+                    MODEL -> {
+                        require(modelBytes == null) { "Project bundle contains duplicate model assets." }
+                        modelBytes = readBounded(zip, MAX_MODEL_BYTES)
+                    }
+                    else -> error("Project bundle contains an unsupported file: ${entry.name}")
+                }
+                zip.closeEntry()
+            }
+        }
+        val raw = manifestBytes ?: error("Project bundle manifest is missing.")
+        val manifest = JSONObject(raw.toString(Charsets.UTF_8))
+        require(manifest.optString("format") == "nova3d") { "This is not a NOVA 3D project." }
+        val snapshot = manifest.optJSONObject("snapshot") ?: error("Project snapshot is missing.")
+        if (snapshot.optString("model_asset") == MODEL) {
+            require(modelBytes != null) { "Project model asset is missing." }
+            require(validGlb(modelBytes!!)) { "Project model asset is not a valid GLB 2.0 file." }
+        } else {
+            require(modelBytes == null) { "Unexpected model asset in project bundle." }
+        }
+        return Contents(manifest, modelBytes)
+    }
+
+    private fun readBounded(input: java.io.InputStream, limit: Long): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            require(total <= limit) { "Project bundle entry exceeds the allowed size." }
+            out.write(buffer, 0, count)
+        }
+        return out.toByteArray()
+    }
+
+    private fun validGlb(bytes: ByteArray): Boolean =
+        ProjectAssetStorage.isValidGlbV2Container(ByteArrayInputStream(bytes), bytes.size.toLong())
+}
