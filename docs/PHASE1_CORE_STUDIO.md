@@ -54,3 +54,11 @@ Phase 1 is 100% only when:
 - Audit and acceptance criteria: complete.
 - Implementation: camera-animation restore fix; durable local GLB copy and full container validation; portable ZIP bundle codec with embedded GLB, legacy JSON import compatibility, and app-private asset restoration. Automated tests cover GLB structure and bundle round trips.
 - Phase 1 completion: progress percentage not recalculated in this update; the previous 26% figure is stale and must not be treated as current. Implemented work includes single-file GLB portability, camera timeline undo/redo, project-ID-safe autosave, per-project editor preference namespaces with legacy default-project migration, delayed autosave project-name ownership, strict Mesh Lab face-index parsing, serializer/parser face-size parity, projected face-picking regression tests, a shared validated scene-restore parser, and duplicate/blank project-ID autosave safeguards. CI runs #337 and #338 passed for the autosave duplicate/blank-ID safeguards, and #339 and #340 passed unit tests plus debug APK build for unique GLB asset URIs. The Mesh Lab-to-Studio handoff contract is now extracted and unit-tested; its Android viewport/persistence path still requires runtime verification. Multi-file glTF and broader editor/state audit remain open.
+
+
+### Portable bundle hardening follow-up
+
+- Enforce the 8 MiB manifest limit during export as well as import, and the 512 MiB embedded GLB limit during packing.
+- Enforce an overall bundle-size ceiling before unpacking.
+- Remove stale `model_asset` references when exporting without an embedded model; reject unsupported asset paths during import.
+- Added regression tests for stale asset references, unsupported paths, and oversized manifests. CI verification is pending.
