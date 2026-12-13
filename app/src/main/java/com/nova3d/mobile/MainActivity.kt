@@ -637,7 +637,7 @@ private fun Nova3DApp() {
                 }
             } else {
                 val saved = projects.firstOrNull { it.id == activeProjectId }
-                val sceneState = saved?.let { parseProjectSceneState(it.snapshot) }
+                val sceneState = saved?.let { projectSceneStateForOpen(it) }
                 if (sceneState != null) {
                     editor.putFloat("x", sceneState.x)
                         .putFloat("y", sceneState.y)
@@ -709,7 +709,7 @@ private fun Nova3DApp() {
         modelUri = null
         rigPreviewUri = null
 
-        val sceneState = parseProjectSceneState(project.snapshot)
+        val sceneState = projectSceneStateForOpen(project)
         if (sceneState != null) {
             scenePrefs.edit()
                 .putFloat("x", sceneState.x)
