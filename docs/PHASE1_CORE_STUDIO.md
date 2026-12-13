@@ -26,7 +26,7 @@ Phase 1 must reach 100% against the acceptance criteria below before Phase 2 beg
 - [ ] Core editor source is heavily concentrated in MainActivity.kt; extract only behind tested, behaviour-preserving boundaries.
 - [ ] Complete audit of project switching, save/restore, undo/redo, autosave and imported-model edits for cross-project data leakage.
 - [x] Fix camera-animation timeline restore on project open/switch; empty/legacy snapshots now clear it safely. Unit tests added for populated, missing and blank payloads.
-- [ ] Copy imported GLB 2.0 assets into app-private per-project storage; validate the GLB header and add regression tests (implementation committed; CI pending).
+- [x] Copy imported GLB 2.0 assets into app-private per-project storage; validate the complete GLB container structure (JSON-first chunk order, aligned chunk lengths, bounds and declared total length). Regression tests added; CI run #300 is still in progress.
 - [ ] Verify camera, selection, gizmos, object transforms, material editing and viewport gestures on Android 12 hardware.
 - [ ] Verify invalid/corrupt GLB and project-file handling without crashes or silent data loss.
 - [ ] Verify export output by reopening generated OBJ/GLB and project files in an independent compatible viewer.
@@ -52,5 +52,5 @@ Phase 1 is 100% only when:
 ## Progress
 
 - Audit and acceptance criteria: complete.
-- Implementation: camera-animation restore fix and durable local GLB-copy implementation committed on the Phase 1 branch; CI verification pending.
-- Phase 1 completion: 5% (one narrow regression fix; this is not a phase completion claim).
+- Implementation: camera-animation restore fix, durable local GLB-copy implementation, and full GLB container validation with regression tests committed on the Phase 1 branch; CI verification pending.
+- Phase 1 completion: 8% (two narrow persistence/import reliability fixes; CI and device verification are still pending, and project portability remains open).
