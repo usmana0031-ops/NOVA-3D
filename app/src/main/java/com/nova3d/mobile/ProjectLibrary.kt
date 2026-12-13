@@ -28,3 +28,9 @@ internal fun upsertProjectSnapshot(
         projects.toMutableList().apply { set(existingIndex, updated) }
     }
 }
+
+/** Stable SharedPreferences namespace for a single project's editor state. */
+internal fun projectScenePreferencesName(projectId: String): String {
+    require(projectId.isNotBlank()) { "Project ID must not be blank." }
+    return "nova3d_scene_$projectId"
+}
