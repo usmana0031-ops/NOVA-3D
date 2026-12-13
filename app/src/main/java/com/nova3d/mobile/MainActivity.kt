@@ -620,7 +620,51 @@ private fun Nova3DApp() {
     var projects by remember { mutableStateOf(loadProjects(projectPrefs.getString("projects_json", null))) }
     var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
     val activeScenePrefs = remember(activeProjectId) {
-        context.getSharedPreferences("nova3d_scene_$activeProjectId", android.content.Context.MODE_PRIVATE)
+        val scoped = context.getSharedPreferences("nova3d_scene_$activeProjectId", android.content.Context.MODE_PRIVATE)
+        if (!scoped.getBoolean("_scene_initialized", false)) {
+            val editor = scoped.edit()
+            if (activeProjectId == "default") {
+                val legacy = context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE)
+                legacy.all.forEach { (key, value) ->
+                    when (value) {
+                        is String -> editor.putString(key, value)
+                        is Boolean -> editor.putBoolean(key, value)
+                        is Int -> editor.putInt(key, value)
+                        is Long -> editor.putLong(key, value)
+                        is Float -> editor.putFloat(key, value)
+                        is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                    }
+                }
+            } else {
+                val saved = projects.firstOrNull { it.id == activeProjectId }
+                val snapshot = saved?.let { runCatching { JSONObject(it.snapshot) }.getOrNull() }
+                if (snapshot != null) {
+                    editor.putFloat("x", snapshot.optDouble("x", 0.0).toFloat())
+                        .putFloat("y", snapshot.optDouble("y", 0.0).toFloat())
+                        .putFloat("z", snapshot.optDouble("z", 0.0).toFloat())
+                        .putFloat("rx", snapshot.optDouble("rx", 0.0).toFloat())
+                        .putFloat("ry", snapshot.optDouble("ry", 0.0).toFloat())
+                        .putFloat("rz", snapshot.optDouble("rz", 0.0).toFloat())
+                        .putFloat("scale", snapshot.optDouble("scale", 1.0).toFloat())
+                        .putFloat("camera_eye_x", snapshot.optDouble("camera_eye_x", 0.0).toFloat())
+                        .putFloat("camera_eye_y", snapshot.optDouble("camera_eye_y", 0.4).toFloat())
+                        .putFloat("camera_eye_z", snapshot.optDouble("camera_eye_z", 2.75).toFloat())
+                        .putFloat("saved_camera_eye_x", snapshot.optDouble("saved_camera_eye_x", 0.0).toFloat())
+                        .putFloat("saved_camera_eye_y", snapshot.optDouble("saved_camera_eye_y", 0.4).toFloat())
+                        .putFloat("saved_camera_eye_z", snapshot.optDouble("saved_camera_eye_z", 2.75).toFloat())
+                        .putFloat("light_power", snapshot.optDouble("light_power", 12000.0).toFloat().coerceIn(1000f, 50000f))
+                        .putBoolean("light_enabled", snapshot.optBoolean("light_enabled", false))
+                        .putString("model_uri", snapshot.optString("model_uri").takeIf { it.isNotBlank() })
+                        .putString("objects_json", snapshot.optString("objects_json", "[]"))
+                        .putString("animation_json", snapshot.optString("animation_json", "[]"))
+                        .putString("camera_animation_json", cameraAnimationJsonFromProjectSnapshot(snapshot))
+                        .putString("animation_easing", snapshot.optString("animation_easing", "Linear"))
+                        .putString("imported_node_edits", snapshot.optString("imported_node_edits", "[]"))
+                }
+            }
+            editor.putBoolean("_scene_initialized", true).apply()
+        }
+        scoped
     }
     var modelUri by remember(activeProjectId) {
         mutableStateOf(activeScenePrefs.getString("model_uri", if (activeProjectId == "default") projectPrefs.getString("model_uri", null) else null))
@@ -695,7 +739,7 @@ private fun Nova3DApp() {
         }
         activeProjectId = project.id
         activeProjectName = project.name
-        scenePrefs.edit()
+        projectPrefs.edit()
             .putString("active_project_id", project.id)
             .putString("active_project_name", project.name)
             .apply()
