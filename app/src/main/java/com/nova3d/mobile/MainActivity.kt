@@ -637,29 +637,29 @@ private fun Nova3DApp() {
                 }
             } else {
                 val saved = projects.firstOrNull { it.id == activeProjectId }
-                val snapshot = saved?.let { runCatching { JSONObject(it.snapshot) }.getOrNull() }
-                if (snapshot != null) {
-                    editor.putFloat("x", snapshot.optDouble("x", 0.0).toFloat())
-                        .putFloat("y", snapshot.optDouble("y", 0.0).toFloat())
-                        .putFloat("z", snapshot.optDouble("z", 0.0).toFloat())
-                        .putFloat("rx", snapshot.optDouble("rx", 0.0).toFloat())
-                        .putFloat("ry", snapshot.optDouble("ry", 0.0).toFloat())
-                        .putFloat("rz", snapshot.optDouble("rz", 0.0).toFloat())
-                        .putFloat("scale", snapshot.optDouble("scale", 1.0).toFloat())
-                        .putFloat("camera_eye_x", snapshot.optDouble("camera_eye_x", 0.0).toFloat())
-                        .putFloat("camera_eye_y", snapshot.optDouble("camera_eye_y", 0.4).toFloat())
-                        .putFloat("camera_eye_z", snapshot.optDouble("camera_eye_z", 2.75).toFloat())
-                        .putFloat("saved_camera_eye_x", snapshot.optDouble("saved_camera_eye_x", 0.0).toFloat())
-                        .putFloat("saved_camera_eye_y", snapshot.optDouble("saved_camera_eye_y", 0.4).toFloat())
-                        .putFloat("saved_camera_eye_z", snapshot.optDouble("saved_camera_eye_z", 2.75).toFloat())
-                        .putFloat("light_power", snapshot.optDouble("light_power", 12000.0).toFloat().coerceIn(1000f, 50000f))
-                        .putBoolean("light_enabled", snapshot.optBoolean("light_enabled", false))
-                        .putString("model_uri", snapshot.optString("model_uri").takeIf { it.isNotBlank() })
-                        .putString("objects_json", snapshot.optString("objects_json", "[]"))
-                        .putString("animation_json", snapshot.optString("animation_json", "[]"))
-                        .putString("camera_animation_json", cameraAnimationJsonFromProjectSnapshot(snapshot))
-                        .putString("animation_easing", snapshot.optString("animation_easing", "Linear"))
-                        .putString("imported_node_edits", snapshot.optString("imported_node_edits", "[]"))
+                val sceneState = saved?.let { parseProjectSceneState(it.snapshot) }
+                if (sceneState != null) {
+                    editor.putFloat("x", sceneState.x)
+                        .putFloat("y", sceneState.y)
+                        .putFloat("z", sceneState.z)
+                        .putFloat("rx", sceneState.rx)
+                        .putFloat("ry", sceneState.ry)
+                        .putFloat("rz", sceneState.rz)
+                        .putFloat("scale", sceneState.scale)
+                        .putFloat("camera_eye_x", sceneState.cameraEyeX)
+                        .putFloat("camera_eye_y", sceneState.cameraEyeY)
+                        .putFloat("camera_eye_z", sceneState.cameraEyeZ)
+                        .putFloat("saved_camera_eye_x", sceneState.savedCameraEyeX)
+                        .putFloat("saved_camera_eye_y", sceneState.savedCameraEyeY)
+                        .putFloat("saved_camera_eye_z", sceneState.savedCameraEyeZ)
+                        .putFloat("light_power", sceneState.lightPower)
+                        .putBoolean("light_enabled", sceneState.lightEnabled)
+                        .putString("model_uri", sceneState.modelUri)
+                        .putString("objects_json", sceneState.objectsJson)
+                        .putString("animation_json", sceneState.animationJson)
+                        .putString("camera_animation_json", sceneState.cameraAnimationJson)
+                        .putString("animation_easing", sceneState.animationEasing)
+                        .putString("imported_node_edits", sceneState.importedNodeEdits)
                 }
             }
             editor.putBoolean("_scene_initialized", true).apply()
@@ -709,33 +709,32 @@ private fun Nova3DApp() {
         modelUri = null
         rigPreviewUri = null
 
-        val snapshot = runCatching { JSONObject(project.snapshot) }.getOrNull()
-        if (snapshot != null) {
-            val uri = snapshot.optString("model_uri").takeIf { it.isNotBlank() }
+        val sceneState = parseProjectSceneState(project.snapshot)
+        if (sceneState != null) {
             scenePrefs.edit()
-                .putFloat("x", snapshot.optDouble("x", 0.0).toFloat())
-                .putFloat("y", snapshot.optDouble("y", 0.0).toFloat())
-                .putFloat("z", snapshot.optDouble("z", 0.0).toFloat())
-                .putFloat("rx", snapshot.optDouble("rx", 0.0).toFloat())
-                .putFloat("ry", snapshot.optDouble("ry", 0.0).toFloat())
-                .putFloat("rz", snapshot.optDouble("rz", 0.0).toFloat())
-                .putFloat("scale", snapshot.optDouble("scale", 1.0).toFloat())
-                .putFloat("camera_eye_x", snapshot.optDouble("camera_eye_x", 0.0).toFloat())
-                .putFloat("camera_eye_y", snapshot.optDouble("camera_eye_y", 0.4).toFloat())
-                .putFloat("camera_eye_z", snapshot.optDouble("camera_eye_z", 2.75).toFloat())
-                .putFloat("saved_camera_eye_x", snapshot.optDouble("saved_camera_eye_x", 0.0).toFloat())
-                .putFloat("saved_camera_eye_y", snapshot.optDouble("saved_camera_eye_y", 0.4).toFloat())
-                .putFloat("saved_camera_eye_z", snapshot.optDouble("saved_camera_eye_z", 2.75).toFloat())
-                .putFloat("light_power", snapshot.optDouble("light_power", 12000.0).toFloat().coerceIn(1000f, 50000f))
-                .putBoolean("light_enabled", snapshot.optBoolean("light_enabled", false))
-                .putString("model_uri", uri)
-                .putString("objects_json", snapshot.optString("objects_json", "[]"))
-                .putString("animation_json", snapshot.optString("animation_json", "[]"))
-                .putString("camera_animation_json", cameraAnimationJsonFromProjectSnapshot(snapshot))
-                .putString("animation_easing", snapshot.optString("animation_easing", "Linear"))
-                .putString("imported_node_edits", snapshot.optString("imported_node_edits", "[]"))
+                .putFloat("x", sceneState.x)
+                .putFloat("y", sceneState.y)
+                .putFloat("z", sceneState.z)
+                .putFloat("rx", sceneState.rx)
+                .putFloat("ry", sceneState.ry)
+                .putFloat("rz", sceneState.rz)
+                .putFloat("scale", sceneState.scale)
+                .putFloat("camera_eye_x", sceneState.cameraEyeX)
+                .putFloat("camera_eye_y", sceneState.cameraEyeY)
+                .putFloat("camera_eye_z", sceneState.cameraEyeZ)
+                .putFloat("saved_camera_eye_x", sceneState.savedCameraEyeX)
+                .putFloat("saved_camera_eye_y", sceneState.savedCameraEyeY)
+                .putFloat("saved_camera_eye_z", sceneState.savedCameraEyeZ)
+                .putFloat("light_power", sceneState.lightPower)
+                .putBoolean("light_enabled", sceneState.lightEnabled)
+                .putString("model_uri", sceneState.modelUri)
+                .putString("objects_json", sceneState.objectsJson)
+                .putString("animation_json", sceneState.animationJson)
+                .putString("camera_animation_json", sceneState.cameraAnimationJson)
+                .putString("animation_easing", sceneState.animationEasing)
+                .putString("imported_node_edits", sceneState.importedNodeEdits)
                 .apply()
-            modelUri = uri
+            modelUri = sceneState.modelUri
         }
         activeProjectId = project.id
         activeProjectName = project.name
