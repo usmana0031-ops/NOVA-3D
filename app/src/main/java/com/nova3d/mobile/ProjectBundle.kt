@@ -28,6 +28,8 @@ internal object ProjectBundle {
         val portableManifest = JSONObject(manifest.toString())
         val snapshot = portableManifest.optJSONObject("snapshot")
         if (snapshot != null) {
+            val existingModelAsset = snapshot.optString("model_asset")
+            require(existingModelAsset.isBlank() || existingModelAsset == MODEL) { "Project manifest references an unsupported model asset." }
             snapshot.remove("model_uri")
             snapshot.remove("model_asset")
             if (modelGlb != null) snapshot.put("model_asset", MODEL)
@@ -45,10 +47,13 @@ internal object ProjectBundle {
                 zip.closeEntry()
             }
         }
-        return output.toByteArray()
+        val packed = output.toByteArray()
+        require(packed.size.toLong() <= MAX_BUNDLE_BYTES) { "Project bundle exceeds the allowed size." }
+        return packed
     }
 
     fun unpack(bytes: ByteArray): Contents {
+        require(bytes.size.toLong() <= MAX_BUNDLE_BYTES) { "Project bundle exceeds the allowed size." }
         var manifestBytes: ByteArray? = null
         var modelBytes: ByteArray? = null
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
