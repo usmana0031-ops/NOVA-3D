@@ -33,6 +33,29 @@ class ProjectLibraryTest {
         assertEquals(1, updated.count { it.id == "a" })
         assertEquals("New A", updated.first().name)
     }
+
+    @Test
+    fun autosaveConsolidatesLegacyDuplicateEntriesForSameProject() {
+        val firstA = NovaProject("a", "Old A", "{old-a}", 1L)
+        val other = NovaProject("b", "B", "{b}", 2L)
+        val secondA = NovaProject("a", "Stale A", "{stale-a}", 3L)
+
+        val updated = upsertProjectSnapshot(
+            listOf(firstA, other, secondA), "a", "A", "{latest-a}", 4L
+        )
+
+        assertEquals(
+            listOf(NovaProject("a", "A", "{latest-a}", 4L), other),
+            updated
+        )
+        assertEquals(1, updated.count { it.id == "a" })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun autosaveRejectsBlankProjectId() {
+        upsertProjectSnapshot(emptyList(), " ", "Invalid", "{}", 1L)
+    }
+
     @Test
     fun scenePreferencesAreNamespacedByProjectId() {
         assertEquals("nova3d_scene_alpha", projectScenePreferencesName("alpha"))
@@ -48,4 +71,3 @@ class ProjectLibraryTest {
         projectScenePreferencesName(" ")
     }
 }
-
