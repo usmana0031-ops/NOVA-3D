@@ -599,7 +599,7 @@ private data class SceneHistorySnapshot(
     val lightEnabled: Boolean,
     val lightPower: Float,
     val animationFrames: List<NovaKeyframe>,
-    val cameraKeyframes: List<CameraKeyframe>,
+    val cameraKeyframes: List<NovaCameraKeyframe>,
     val animationEasing: String
 )
 
