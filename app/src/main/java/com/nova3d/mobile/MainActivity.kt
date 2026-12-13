@@ -1957,7 +1957,7 @@ private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: St
                     put("animation_easing", animationEasing)
                     put("imported_node_edits", importedNodeEditsJson)
                 }.toString()
-                onSaveProject(snapshot)
+                onSaveProject(projectId, snapshot)
                 projectSaved = true
             },
             modifier = Modifier.weight(1f).height(48.dp),
