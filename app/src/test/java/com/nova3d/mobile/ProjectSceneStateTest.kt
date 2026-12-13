@@ -51,7 +51,7 @@ class ProjectSceneStateTest {
 
     @Test
     fun nonFiniteNumericFieldsAreRejected() {
-        assertNull(parseProjectSceneState(JSONObject().put("x", Double.NaN).toString()))
+        assertNull(parseProjectSceneState("{\"x\":NaN}"))
     }
 
     @Test
