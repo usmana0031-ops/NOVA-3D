@@ -41,4 +41,27 @@ class ProjectBundleTest {
     fun rejectsInvalidEmbeddedGlb() {
         ProjectBundle.pack(manifest(), byteArrayOf(1, 2, 3))
     }
+
+    @Test
+    fun packingWithoutModelRemovesStaleModelAssetReference() {
+        val source = manifest().apply {
+            getJSONObject("snapshot").put("model_asset", "assets/model.glb")
+        }
+        val contents = ProjectBundle.unpack(ProjectBundle.pack(source, null))
+        assertNull(contents.manifest.getJSONObject("snapshot").opt("model_asset"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsUnsupportedModelAssetPath() {
+        val invalid = manifest().apply {
+            getJSONObject("snapshot").put("model_asset", "../outside/model.glb")
+        }
+        ProjectBundle.unpack(ProjectBundle.pack(invalid, null))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsManifestLargerThanAllowedSize() {
+        val oversized = manifest().put("padding", "x".repeat(8 * 1024 * 1024))
+        ProjectBundle.pack(oversized, null)
+    }
 }
