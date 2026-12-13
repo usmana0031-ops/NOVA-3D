@@ -965,13 +965,14 @@ private fun Nova3DApp() {
                     "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; activeScenePrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
                     "Mesh Lab" -> MeshWorkbenchScreen(onOpenInStudio = { bytes ->
                         val stored = ProjectAssetStorage.storeImportedGlbBytes(context, activeProjectId, bytes)
-                        modelUri = stored.toString()
+                        val handoff = createMeshLabStudioHandoff(stored.toString())
+                        modelUri = handoff.modelUri
                         activeScenePrefs.edit()
-                            .putString("model_uri", modelUri)
-                            .putString("imported_node_edits", "[]")
+                            .putString("model_uri", handoff.modelUri)
+                            .putString("imported_node_edits", handoff.importedNodeEditsJson)
                             .apply()
-                        rigPreviewUri = null
-                        selected = "Studio"
+                        if (handoff.clearRigPreview) rigPreviewUri = null
+                        selected = handoff.destination
                     })
                     "Advanced" -> AdvancedToolsScreen(loadSceneObjects(activeScenePrefs.getString("objects_json", null)), onPreviewInFilament = { bytes ->
                         previewScope.launch {
