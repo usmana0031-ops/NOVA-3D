@@ -864,7 +864,13 @@ private fun Nova3DApp() {
                                         context.contentResolver.openInputStream(Uri.parse(rawUri))?.use { it.readBytes() }
                                     }.getOrNull()
                                 }
-                                runCatching { ProjectBundle.pack(manifest, modelBytes) }
+                                val assetCheck = if (modelUri != null) runCatching {
+                                    require(modelBytes != null && ProjectAssetStorage.isValidGlbV2Container(modelBytes.inputStream(), modelBytes.size.toLong())) {
+                                        "Portable project bundles currently support single-file GLB 2.0 models. Reimport this model as GLB before exporting."
+                                    }
+                                } else Result.success(Unit)
+                                assetCheck.onFailure { projectIoMessage = "Project export failed: ${it.message ?: "model asset unavailable"}" }
+                                if (assetCheck.isSuccess) runCatching { ProjectBundle.pack(manifest, modelBytes) }
                                     .onSuccess { bytes ->
                                         pendingProjectExport = bytes
                                         exportProject.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.nova3d")
