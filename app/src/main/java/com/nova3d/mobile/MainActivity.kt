@@ -901,8 +901,8 @@ private fun Nova3DApp() {
                     "Studio" -> key(activeProjectId) {
                         StudioScreen(projectId = activeProjectId, modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null }, projectName = activeProjectName,
                             geminiApiKey = geminiApiKey, sceneUseOnline = directorUseOnline,
-                            onSaveProject = { projectId, snapshot ->
-                                persistProjects(upsertProjectSnapshot(projects, projectId, activeProjectName, snapshot))
+                            onSaveProject = { projectId, projectName, snapshot ->
+                                persistProjects(upsertProjectSnapshot(projects, projectId, projectName, snapshot))
                             },
                             onExportProject = { snapshot ->
                                 val manifest = JSONObject().apply {
@@ -1048,7 +1048,7 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, geminiApiKey: String, sceneUseOnline: Boolean, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String, String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, geminiApiKey: String, sceneUseOnline: Boolean, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String, String, String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember(projectId) {
@@ -1209,7 +1209,7 @@ private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: St
             put("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
             put("imported_node_edits", importedNodeEditsJson)
         }.toString()
-        onSaveProject(projectId, snapshot)
+        onSaveProject(projectId, projectName, snapshot)
         autoSaveStatus = "Auto-saved"
     }
     var selectedObjectId by remember { mutableStateOf<String?>(null) }
@@ -2032,7 +2032,7 @@ private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: St
                     put("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
                     put("imported_node_edits", importedNodeEditsJson)
                 }.toString()
-                onSaveProject(projectId, snapshot)
+                onSaveProject(projectId, projectName, snapshot)
                 projectSaved = true
             },
             modifier = Modifier.weight(1f).height(48.dp),
