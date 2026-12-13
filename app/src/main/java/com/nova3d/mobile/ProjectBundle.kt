@@ -23,7 +23,10 @@ internal object ProjectBundle {
         if (modelGlb != null) require(validGlb(modelGlb)) { "Project model asset is not a valid GLB 2.0 file." }
         val portableManifest = JSONObject(manifest.toString())
         val snapshot = portableManifest.optJSONObject("snapshot")
-        if (snapshot != null && modelGlb != null) snapshot.put("model_asset", MODEL).remove("model_uri")
+        if (snapshot != null) {
+            snapshot.remove("model_uri")
+            if (modelGlb != null) snapshot.put("model_asset", MODEL)
+        }
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
             zip.putNextEntry(ZipEntry(MANIFEST))
