@@ -23,7 +23,8 @@ Phase 1 must reach 100% against the acceptance criteria below before Phase 2 beg
 - [ ] Mesh Lab face selection is step-through Previous/Next, not direct 3D viewport selection.
 - [ ] Imported GLB source is referenced by device content URI and is not embedded in portable project JSON.
 - [ ] Core editor source is heavily concentrated in MainActivity.kt; extract only behind tested, behaviour-preserving boundaries.
-- [ ] Audit project switching, save/restore, undo/redo, autosave, imported-model edits and animation persistence for cross-project data leakage.
+- [ ] Complete audit of project switching, save/restore, undo/redo, autosave and imported-model edits for cross-project data leakage.
+- [x] Fix camera-animation timeline restore on project open/switch; empty/legacy snapshots now clear it safely. Unit tests added for populated, missing and blank payloads.
 - [ ] Verify camera, selection, gizmos, object transforms, material editing and viewport gestures on Android 12 hardware.
 - [ ] Verify invalid/corrupt GLB and project-file handling without crashes or silent data loss.
 - [ ] Verify export output by reopening generated OBJ/GLB and project files in an independent compatible viewer.
@@ -40,7 +41,7 @@ Phase 1 is 100% only when:
 
 ## Work order
 
-1. Audit project-state ownership and project-switch/save/restore paths; add regression tests before changing behaviour.
+1. Audit project-state ownership and project-switch/save/restore paths; add regression tests before changing behaviour. (In progress: camera-animation restore defect fixed; broader state audit remains.)
 2. Close project portability gap for imported GLB assets without breaking existing project JSON compatibility.
 3. Define and implement a tested integration boundary between Mesh Lab mesh data and the main Studio scene/viewport; do not fake direct face picking if the renderer API cannot support it.
 4. Improve core editor module boundaries in small, tested extractions only after state ownership is understood.
@@ -49,5 +50,5 @@ Phase 1 is 100% only when:
 ## Progress
 
 - Audit and acceptance criteria: complete.
-- Implementation: not yet complete.
-- Phase 1 completion: 0% implementation (planning/audit is not counted as feature completion).
+- Implementation: first persistence fix committed on the Phase 1 branch; CI is queued.
+- Phase 1 completion: 5% (one narrow regression fix; this is not a phase completion claim).
