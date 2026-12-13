@@ -19,6 +19,7 @@ import com.nova3d.mobile.director.CharacterProfile
 import com.nova3d.mobile.director.Episode
 import com.nova3d.mobile.director.ScriptSplitter
 import com.nova3d.mobile.director.Series
+import com.nova3d.mobile.director.SeriesShotBrief
 import com.nova3d.mobile.director.Shot
 import com.nova3d.mobile.director.StoryScene
 import java.util.UUID
