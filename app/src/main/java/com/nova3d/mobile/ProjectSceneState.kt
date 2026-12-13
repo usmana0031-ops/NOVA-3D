@@ -34,8 +34,16 @@ internal data class ProjectSceneState(
 internal fun parseProjectSceneState(rawSnapshot: String): ProjectSceneState? = runCatching {
     val snapshot = JSONObject(rawSnapshot)
     fun number(key: String, fallback: Double): Float {
-        val value = snapshot.optDouble(key, fallback).toFloat()
-        require(value.isFinite()) { "Project scene field '$key' must be finite." }
+        val raw = snapshot.opt(key)
+        val parsed = when (raw) {
+            null, JSONObject.NULL -> fallback
+            is Number -> raw.toDouble()
+            is String -> raw.toDoubleOrNull() ?: fallback
+            else -> fallback
+        }
+        require(parsed.isFinite()) { "Project scene field '$key' must be finite." }
+        val value = parsed.toFloat()
+        require(value.isFinite()) { "Project scene field '$key' is outside the supported range." }
         return value
     }
     ProjectSceneState(
