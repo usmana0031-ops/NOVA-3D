@@ -21,16 +21,16 @@ Phase 1 must reach 100% against the acceptance criteria below before Phase 2 beg
 
 - [ ] Mesh Lab is a separate workbench, not integrated with the main Filament viewport or imported GLB node graph.
 - [ ] Mesh Lab face selection is step-through Previous/Next, not direct 3D viewport selection.
-- [ ] Imported GLB is copied into app-private per-project storage on import (new fix; CI/device verification pending). Portable project JSON still does not embed the asset, so cross-device export/import remains open.
+- [ ] Imported GLB is copied into app-private per-project storage on import; portable `.nova3d` ZIP bundles now embed a single-file GLB and restore it into the imported project's private storage. Automated codec tests are added; CI/device verification remains pending. Legacy `.nova3d.json` imports remain supported. Multi-file JSON glTF dependencies are not yet bundled.
 - [ ] JSON glTF files may reference external buffers/textures; they still rely on a persisted document-provider URI until a complete multi-file asset bundle is implemented.
 - [ ] Core editor source is heavily concentrated in MainActivity.kt; extract only behind tested, behaviour-preserving boundaries.
 - [ ] Complete audit of project switching, save/restore, undo/redo, autosave and imported-model edits for cross-project data leakage.
 - [x] Fix camera-animation timeline restore on project open/switch; empty/legacy snapshots now clear it safely. Unit tests added for populated, missing and blank payloads.
-- [x] Copy imported GLB 2.0 assets into app-private per-project storage; validate the complete GLB container structure (JSON-first chunk order, aligned chunk lengths, bounds and declared total length). Regression tests added; CI run #300 is still in progress.
+- [x] Copy imported GLB 2.0 assets into app-private per-project storage; validate the complete GLB container structure (JSON-first chunk order, aligned chunk lengths, bounds and declared total length). Regression tests added; earlier CI runs #301 and #302 passed.
 - [ ] Verify camera, selection, gizmos, object transforms, material editing and viewport gestures on Android 12 hardware.
 - [ ] Verify invalid/corrupt GLB and project-file handling without crashes or silent data loss.
 - [ ] Verify export output by reopening generated OBJ/GLB and project files in an independent compatible viewer.
-- [ ] Add/extend automated regression tests for all fixes and critical state transitions.
+- [ ] Add/extend automated regression tests for all fixes and critical state transitions. GLB validation and portable bundle codec tests have been added; latest CI verification is pending.
 
 ## Phase 1 acceptance gate
 
@@ -44,7 +44,7 @@ Phase 1 is 100% only when:
 ## Work order
 
 1. Audit project-state ownership and project-switch/save/restore paths; add regression tests before changing behaviour. (In progress: camera-animation restore defect fixed; broader state audit remains.)
-2. Close project portability gap for imported GLB assets without breaking existing project JSON compatibility.
+2. Close project portability gap for imported GLB assets without breaking existing project JSON compatibility. (Implemented for single-file GLB bundles; verify CI and test cross-device round trip; multi-file glTF remains open.)
 3. Define and implement a tested integration boundary between Mesh Lab mesh data and the main Studio scene/viewport; do not fake direct face picking if the renderer API cannot support it.
 4. Improve core editor module boundaries in small, tested extractions only after state ownership is understood.
 5. Run complete CI and record device verification status.
@@ -52,5 +52,5 @@ Phase 1 is 100% only when:
 ## Progress
 
 - Audit and acceptance criteria: complete.
-- Implementation: camera-animation restore fix, durable local GLB-copy implementation, and full GLB container validation with regression tests committed on the Phase 1 branch; CI verification pending.
-- Phase 1 completion: 8% (two narrow persistence/import reliability fixes; CI and device verification are still pending, and project portability remains open).
+- Implementation: camera-animation restore fix; durable local GLB copy and full container validation; portable ZIP bundle codec with embedded GLB, legacy JSON import compatibility, and app-private asset restoration. Automated tests cover GLB structure and bundle round trips.
+- Phase 1 completion: 18% (project portability implementation now exists for single-file GLB assets; latest CI is pending, multi-file glTF and the broader editor/state audit remain open).
