@@ -1,6 +1,7 @@
 package com.nova3d.mobile
 
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -61,5 +62,15 @@ class ProjectAssetStorageTest {
     fun rejectsContainerWithHeaderLengthMismatch() {
         val bytes = glbContainer()
         assertFalse(ProjectAssetStorage.isValidGlbV2Container(ByteArrayInputStream(bytes), (bytes.size + 4).toLong()))
+    }
+
+    @Test
+    fun everyImportedModelGetsANewViewportLocation() {
+        val first = ProjectAssetStorage.newModelAssetFileName()
+        val second = ProjectAssetStorage.newModelAssetFileName()
+
+        assertNotEquals(first, second)
+        assertTrue(first.matches(Regex("model_[0-9a-fA-F-]{36}\\.glb")))
+        assertTrue(second.matches(Regex("model_[0-9a-fA-F-]{36}\\.glb")))
     }
 }
