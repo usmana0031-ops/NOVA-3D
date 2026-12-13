@@ -120,7 +120,7 @@ private fun restoreImportedModelNodeEdits(root: SceneModelNode?, raw: String?) {
     }
 }
 
-private data class NovaProject(val id: String, val name: String, val snapshot: String = "", val updatedAt: Long = System.currentTimeMillis())
+
 
 internal data class ScenePrimitive(
     val id: String, val name: String, val type: String,
@@ -598,7 +598,9 @@ private data class SceneHistorySnapshot(
     val objects: List<ScenePrimitive>,
     val lightEnabled: Boolean,
     val lightPower: Float,
-    val animationFrames: List<NovaKeyframe>
+    val animationFrames: List<NovaKeyframe>,
+    val cameraKeyframes: List<NovaCameraKeyframe>,
+    val animationEasing: String
 )
 
 class MainActivity : ComponentActivity() {
@@ -614,11 +616,60 @@ private fun Nova3DApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
     val projectPrefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
     var geminiApiKey by remember { mutableStateOf(GeminiKeyVault.load(context).orEmpty()) }
-    var modelUri by remember { mutableStateOf<String?>(projectPrefs.getString("model_uri", null)) }
-    var rigPreviewUri by remember { mutableStateOf<String?>(null) }
     val previewScope = rememberCoroutineScope()
     var projects by remember { mutableStateOf(loadProjects(projectPrefs.getString("projects_json", null))) }
     var activeProjectId by remember { mutableStateOf(projectPrefs.getString("active_project_id", "default") ?: "default") }
+    val activeScenePrefs = remember(activeProjectId) {
+        val scoped = context.getSharedPreferences(projectScenePreferencesName(activeProjectId), android.content.Context.MODE_PRIVATE)
+        if (!scoped.getBoolean("_scene_initialized", false)) {
+            val editor = scoped.edit()
+            if (activeProjectId == "default") {
+                val legacy = context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE)
+                legacy.all.forEach { (key, value) ->
+                    when (value) {
+                        is String -> editor.putString(key, value)
+                        is Boolean -> editor.putBoolean(key, value)
+                        is Int -> editor.putInt(key, value)
+                        is Long -> editor.putLong(key, value)
+                        is Float -> editor.putFloat(key, value)
+                        is Set<*> -> editor.putStringSet(key, value.filterIsInstance<String>().toSet())
+                    }
+                }
+            } else {
+                val saved = projects.firstOrNull { it.id == activeProjectId }
+                val sceneState = saved?.let { projectSceneStateForOpen(it) }
+                if (sceneState != null) {
+                    editor.putFloat("x", sceneState.x)
+                        .putFloat("y", sceneState.y)
+                        .putFloat("z", sceneState.z)
+                        .putFloat("rx", sceneState.rx)
+                        .putFloat("ry", sceneState.ry)
+                        .putFloat("rz", sceneState.rz)
+                        .putFloat("scale", sceneState.scale)
+                        .putFloat("camera_eye_x", sceneState.cameraEyeX)
+                        .putFloat("camera_eye_y", sceneState.cameraEyeY)
+                        .putFloat("camera_eye_z", sceneState.cameraEyeZ)
+                        .putFloat("saved_camera_eye_x", sceneState.savedCameraEyeX)
+                        .putFloat("saved_camera_eye_y", sceneState.savedCameraEyeY)
+                        .putFloat("saved_camera_eye_z", sceneState.savedCameraEyeZ)
+                        .putFloat("light_power", sceneState.lightPower)
+                        .putBoolean("light_enabled", sceneState.lightEnabled)
+                        .putString("model_uri", sceneState.modelUri)
+                        .putString("objects_json", sceneState.objectsJson)
+                        .putString("animation_json", sceneState.animationJson)
+                        .putString("camera_animation_json", sceneState.cameraAnimationJson)
+                        .putString("animation_easing", sceneState.animationEasing)
+                        .putString("imported_node_edits", sceneState.importedNodeEdits)
+                }
+            }
+            editor.putBoolean("_scene_initialized", true).apply()
+        }
+        scoped
+    }
+    var modelUri by remember(activeProjectId) {
+        mutableStateOf(activeScenePrefs.getString("model_uri", if (activeProjectId == "default") projectPrefs.getString("model_uri", null) else null))
+    }
+    var rigPreviewUri by remember { mutableStateOf<String?>(null) }
     var activeProjectName by remember { mutableStateOf(projectPrefs.getString("active_project_name", "Untitled Scene") ?: "Untitled Scene") }
     var seriesProject by remember(activeProjectId) {
         mutableStateOf(
@@ -637,8 +688,9 @@ private fun Nova3DApp() {
         projectPrefs.edit().putString("projects_json", saveProjects(next)).apply()
     }
     fun openProject(project: NovaProject) {
-        // Clear the previous project's scene before applying this project's snapshot.
-        projectPrefs.edit()
+        // Each project owns an independent scene preference file.
+        val scenePrefs = context.getSharedPreferences(projectScenePreferencesName(project.id), android.content.Context.MODE_PRIVATE)
+        scenePrefs.edit()
             .putFloat("x", 0f).putFloat("y", 0f).putFloat("z", 0f)
             .putFloat("rx", 0f).putFloat("ry", 0f).putFloat("rz", 0f)
             .putFloat("scale", 1f)
@@ -649,38 +701,40 @@ private fun Nova3DApp() {
             .remove("model_uri")
             .putString("objects_json", "[]")
             .putString("animation_json", "[]")
+            .putString("camera_animation_json", "[]")
             .putString("animation_easing", "Linear")
             .putString("imported_node_edits", "[]")
+            .putBoolean("_scene_initialized", true)
             .apply()
         modelUri = null
         rigPreviewUri = null
 
-        val snapshot = runCatching { JSONObject(project.snapshot) }.getOrNull()
-        if (snapshot != null) {
-            val uri = snapshot.optString("model_uri").takeIf { it.isNotBlank() }
-            projectPrefs.edit()
-                .putFloat("x", snapshot.optDouble("x", 0.0).toFloat())
-                .putFloat("y", snapshot.optDouble("y", 0.0).toFloat())
-                .putFloat("z", snapshot.optDouble("z", 0.0).toFloat())
-                .putFloat("rx", snapshot.optDouble("rx", 0.0).toFloat())
-                .putFloat("ry", snapshot.optDouble("ry", 0.0).toFloat())
-                .putFloat("rz", snapshot.optDouble("rz", 0.0).toFloat())
-                .putFloat("scale", snapshot.optDouble("scale", 1.0).toFloat())
-                .putFloat("camera_eye_x", snapshot.optDouble("camera_eye_x", 0.0).toFloat())
-                .putFloat("camera_eye_y", snapshot.optDouble("camera_eye_y", 0.4).toFloat())
-                .putFloat("camera_eye_z", snapshot.optDouble("camera_eye_z", 2.75).toFloat())
-                .putFloat("saved_camera_eye_x", snapshot.optDouble("saved_camera_eye_x", 0.0).toFloat())
-                .putFloat("saved_camera_eye_y", snapshot.optDouble("saved_camera_eye_y", 0.4).toFloat())
-                .putFloat("saved_camera_eye_z", snapshot.optDouble("saved_camera_eye_z", 2.75).toFloat())
-                .putFloat("light_power", snapshot.optDouble("light_power", 12000.0).toFloat().coerceIn(1000f, 50000f))
-                .putBoolean("light_enabled", snapshot.optBoolean("light_enabled", false))
-                .putString("model_uri", uri)
-                .putString("objects_json", snapshot.optString("objects_json", "[]"))
-                .putString("animation_json", snapshot.optString("animation_json", "[]"))
-                .putString("animation_easing", snapshot.optString("animation_easing", "Linear"))
-                .putString("imported_node_edits", snapshot.optString("imported_node_edits", "[]"))
+        val sceneState = projectSceneStateForOpen(project)
+        if (sceneState != null) {
+            scenePrefs.edit()
+                .putFloat("x", sceneState.x)
+                .putFloat("y", sceneState.y)
+                .putFloat("z", sceneState.z)
+                .putFloat("rx", sceneState.rx)
+                .putFloat("ry", sceneState.ry)
+                .putFloat("rz", sceneState.rz)
+                .putFloat("scale", sceneState.scale)
+                .putFloat("camera_eye_x", sceneState.cameraEyeX)
+                .putFloat("camera_eye_y", sceneState.cameraEyeY)
+                .putFloat("camera_eye_z", sceneState.cameraEyeZ)
+                .putFloat("saved_camera_eye_x", sceneState.savedCameraEyeX)
+                .putFloat("saved_camera_eye_y", sceneState.savedCameraEyeY)
+                .putFloat("saved_camera_eye_z", sceneState.savedCameraEyeZ)
+                .putFloat("light_power", sceneState.lightPower)
+                .putBoolean("light_enabled", sceneState.lightEnabled)
+                .putString("model_uri", sceneState.modelUri)
+                .putString("objects_json", sceneState.objectsJson)
+                .putString("animation_json", sceneState.animationJson)
+                .putString("camera_animation_json", sceneState.cameraAnimationJson)
+                .putString("animation_easing", sceneState.animationEasing)
+                .putString("imported_node_edits", sceneState.importedNodeEdits)
                 .apply()
-            modelUri = uri
+            modelUri = sceneState.modelUri
         }
         activeProjectId = project.id
         activeProjectName = project.name
@@ -692,7 +746,7 @@ private fun Nova3DApp() {
     }
     var importWarning by remember { mutableStateOf<String?>(null) }
     var projectIoMessage by remember { mutableStateOf<String?>(null) }
-    var pendingProjectExport by remember { mutableStateOf<String?>(null) }
+    var pendingProjectExport by remember { mutableStateOf<ByteArray?>(null) }
     var pendingObjExport by remember { mutableStateOf<String?>(null) }
     var pendingGlbExport by remember { mutableStateOf<ByteArray?>(null) }
     var directorPrompt by remember { mutableStateOf("") }
@@ -720,28 +774,35 @@ private fun Nova3DApp() {
         }
         pendingGlbExport = null
     }
-    val exportProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+    val exportProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         if (uri != null) {
             val result = runCatching {
                 val output = context.contentResolver.openOutputStream(uri)
                     ?: error("Android could not open the selected destination.")
-                output.use { it.write((pendingProjectExport ?: error("No project data to export.")).toByteArray(Charsets.UTF_8)) }
+                output.use { it.write(pendingProjectExport ?: error("No project data to export.")) }
             }
-            projectIoMessage = if (result.isSuccess) "Project file exported successfully." else "Export failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+            projectIoMessage = if (result.isSuccess) "Portable NOVA project exported with embedded model assets." else "Export failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
         }
         pendingProjectExport = null
     }
     val importProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { selectedUri ->
             val result = runCatching {
-                val raw = context.contentResolver.openInputStream(selectedUri)?.bufferedReader()?.use { it.readText() }
+                val bytes = context.contentResolver.openInputStream(selectedUri)?.use { it.readBytes() }
                     ?: error("Could not read the selected file.")
-                val document = JSONObject(raw)
+                val isZip = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+                val bundle = if (isZip) ProjectBundle.unpack(bytes) else null
+                val document = bundle?.manifest ?: JSONObject(bytes.toString(Charsets.UTF_8))
                 require(document.optString("format") == "nova3d") { "This is not a NOVA 3D project file." }
-                val snapshot = document.optJSONObject("snapshot")?.toString()
+                val snapshotObject = document.optJSONObject("snapshot")
                     ?: error("Project snapshot is missing.")
+                val projectId = java.util.UUID.randomUUID().toString()
+                bundle?.modelGlb?.let { modelBytes ->
+                    val restoredUri = ProjectAssetStorage.storeImportedGlbBytes(context, projectId, modelBytes)
+                    snapshotObject.put("model_uri", restoredUri.toString()).remove("model_asset")
+                }
                 val name = document.optString("project_name", "Imported Project").ifBlank { "Imported Project" }.take(48)
-                NovaProject(java.util.UUID.randomUUID().toString(), name, snapshot)
+                NovaProject(projectId, name, snapshotObject.toString())
             }
             result.onSuccess { project ->
                 persistProjects(projects + project)
@@ -754,16 +815,25 @@ private fun Nova3DApp() {
     }
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { selectedUri ->
-            val permissionResult = runCatching {
+            val durableGlbUri = runCatching {
+                ProjectAssetStorage.persistGlbIfApplicable(context, selectedUri, activeProjectId)
+            }.getOrElse { error ->
+                importWarning = "The GLB could not be copied into NOVA 3D storage: ${error.message ?: "unknown error"}"
+                null
+            }
+            val permissionResult = if (durableGlbUri == null) runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     selectedUri, Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
-            }
-            modelUri = selectedUri.toString()
+            } else Result.success(Unit)
+            val resolvedUri = durableGlbUri ?: selectedUri
+            modelUri = resolvedUri.toString()
             rigPreviewUri = null
-            projectPrefs.edit().putString("model_uri", selectedUri.toString()).putString("imported_node_edits", "[]").apply()
+            activeScenePrefs.edit().putString("model_uri", resolvedUri.toString()).putString("imported_node_edits", "[]").apply()
             selected = "Studio"
-            if (permissionResult.isFailure) {
+            if (durableGlbUri != null) {
+                projectIoMessage = "GLB copied into NOVA 3D's private project storage."
+            } else if (permissionResult.isFailure) {
                 importWarning = "This file provider did not grant permanent access. The model may need to be imported again after restarting NOVA 3D."
             }
         }
@@ -828,22 +898,38 @@ private fun Nova3DApp() {
 
                 when (selected) {
                     "Studio" -> key(activeProjectId) {
-                        StudioScreen(modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null }, projectName = activeProjectName,
+                        StudioScreen(projectId = activeProjectId, modelUri = modelUri, rigPreviewUri = rigPreviewUri, onClearRigPreview = { rigPreviewUri = null }, projectName = activeProjectName,
                             geminiApiKey = geminiApiKey, sceneUseOnline = directorUseOnline,
-                            onSaveProject = { snapshot ->
-                                persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
+                            onSaveProject = { projectId, projectName, snapshot ->
+                                persistProjects(upsertProjectSnapshot(projects, projectId, projectName, snapshot))
                             },
                             onExportProject = { snapshot ->
-                                pendingProjectExport = JSONObject().apply {
+                                val manifest = JSONObject().apply {
                                     put("format", "nova3d")
-                                    put("version", 1)
+                                    put("version", 2)
                                     put("project_name", activeProjectName)
                                     put("exported_at", System.currentTimeMillis())
                                     put("snapshot", JSONObject(snapshot))
-                                }.toString(2)
-                                exportProject.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.nova3d.json")
+                                }
+                                val modelBytes = modelUri?.let { rawUri ->
+                                    runCatching {
+                                        context.contentResolver.openInputStream(Uri.parse(rawUri))?.use { it.readBytes() }
+                                    }.getOrNull()
+                                }
+                                val assetCheck = if (modelUri != null) runCatching {
+                                    require(modelBytes != null && ProjectAssetStorage.isValidGlbV2Container(modelBytes.inputStream(), modelBytes.size.toLong())) {
+                                        "Portable project bundles currently support single-file GLB 2.0 models. Reimport this model as GLB before exporting."
+                                    }
+                                } else Result.success(Unit)
+                                assetCheck.onFailure { projectIoMessage = "Project export failed: ${it.message ?: "model asset unavailable"}" }
+                                if (assetCheck.isSuccess) runCatching { ProjectBundle.pack(manifest, modelBytes) }
+                                    .onSuccess { bytes ->
+                                        pendingProjectExport = bytes
+                                        exportProject.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.nova3d")
+                                    }
+                                    .onFailure { projectIoMessage = "Project export failed: ${it.message ?: "unknown error"}" }
                             },
-                            onImportProject = { importProject.launch(arrayOf("application/json", "text/json")) },
+                            onImportProject = { importProject.launch(arrayOf("application/zip", "application/json", "text/json", "application/octet-stream")) },
                             sceneRequestId = directorRequestId,
                             scenePrompt = directorPrompt,
                             onSceneGenerated = { directorRequestId = 0; directorUseOnline = false },
@@ -876,9 +962,19 @@ private fun Nova3DApp() {
                                 openProject(nextProject)
                             }
                         })
-                    "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; projectPrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
-                    "Mesh Lab" -> MeshWorkbenchScreen()
-                    "Advanced" -> AdvancedToolsScreen(loadSceneObjects(projectPrefs.getString("objects_json", null)), onPreviewInFilament = { bytes ->
+                    "Assets" -> AssetsScreen(modelUri = modelUri, onImport = { rigPreviewUri = null; importModel.launch(arrayOf("model/gltf-binary", "model/gltf+json", "application/octet-stream")) }, onClear = { modelUri = null; rigPreviewUri = null; activeScenePrefs.edit().remove("model_uri").putString("imported_node_edits", "[]").apply() })
+                    "Mesh Lab" -> MeshWorkbenchScreen(onOpenInStudio = { bytes ->
+                        val stored = ProjectAssetStorage.storeImportedGlbBytes(context, activeProjectId, bytes)
+                        val handoff = createMeshLabStudioHandoff(stored.toString())
+                        modelUri = handoff.modelUri
+                        activeScenePrefs.edit()
+                            .putString("model_uri", handoff.modelUri)
+                            .putString("imported_node_edits", handoff.importedNodeEditsJson)
+                            .apply()
+                        if (handoff.clearRigPreview) rigPreviewUri = null
+                        selected = handoff.destination
+                    })
+                    "Advanced" -> AdvancedToolsScreen(loadSceneObjects(activeScenePrefs.getString("objects_json", null)), onPreviewInFilament = { bytes ->
                         previewScope.launch {
                             val previewFile = withContext(Dispatchers.IO) {
                                 java.io.File(context.cacheDir, "nova_rig_preview_${System.nanoTime()}.glb").apply { writeBytes(bytes) }
@@ -961,10 +1057,13 @@ private fun Nova3DApp() {
 }
 
 @Composable
-private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, geminiApiKey: String, sceneUseOnline: Boolean, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
+private fun StudioScreen(projectId: String, modelUri: String?, rigPreviewUri: String?, onClearRigPreview: () -> Unit, projectName: String, geminiApiKey: String, sceneUseOnline: Boolean, sceneRequestId: Int, scenePrompt: String, onSceneGenerated: () -> Unit, onSaveProject: (String, String, String) -> Unit, onExportProject: (String) -> Unit, onImportProject: () -> Unit, onExportObj: (String) -> Unit, onExportGlb: (Result<ByteArray>) -> Unit, onImport: () -> Unit) {
     var tool by remember { mutableStateOf("Move") }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { context.getSharedPreferences("nova3d_project", android.content.Context.MODE_PRIVATE) }
+    // Nova3DApp owns per-project initialization and legacy migration. StudioScreen only reads that namespace.
+    val prefs = remember(projectId) {
+        context.getSharedPreferences(projectScenePreferencesName(projectId), android.content.Context.MODE_PRIVATE)
+    }
     // Camera orbit home pose and user-saved view are stored per project.
     var cameraEyeX by remember { mutableFloatStateOf(prefs.getFloat("camera_eye_x", 0f)) }
     var cameraEyeY by remember { mutableFloatStateOf(prefs.getFloat("camera_eye_y", 0.4f)) }
@@ -1013,12 +1112,13 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
     var historyApplying by remember { mutableStateOf(false) }
     fun currentHistorySnapshot() = SceneHistorySnapshot(
         x, y, z, rx, ry, rz, uniformScale, objects.toList(),
-        lightEnabled, lightPower, animationFrames.toList()
+        lightEnabled, lightPower, animationFrames.toList(),
+        cameraKeyframes.toList(), animationEasing
     )
     var lastHistorySnapshot by remember { mutableStateOf(currentHistorySnapshot()) }
 
     // Capture completed edits after a short debounce so slider drags become one history step.
-    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, objects, lightEnabled, lightPower, animationFrames) {
+    LaunchedEffect(x, y, z, rx, ry, rz, uniformScale, objects, lightEnabled, lightPower, animationFrames, cameraKeyframes, animationEasing) {
         val current = currentHistorySnapshot()
         delay(450)
         if (!historyApplying && current != lastHistorySnapshot) {
@@ -1042,6 +1142,8 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
         lightEnabled = snapshot.lightEnabled
         lightPower = snapshot.lightPower
         animationFrames = snapshot.animationFrames
+        cameraKeyframes = snapshot.cameraKeyframes
+        animationEasing = snapshot.animationEasing
         lastHistorySnapshot = snapshot
     }
     fun undoScene() {
@@ -1097,7 +1199,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
             put("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
             put("imported_node_edits", importedNodeEditsJson)
         }.toString()
-        onSaveProject(snapshot)
+        onSaveProject(projectId, projectName, snapshot)
         autoSaveStatus = "Auto-saved"
     }
     var selectedObjectId by remember { mutableStateOf<String?>(null) }
@@ -1905,6 +2007,7 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
                     .putString("objects_json", saveSceneObjects(objects))
                     .putString("animation_json", saveAnimationKeyframes(animationFrames))
                     .putString("animation_easing", animationEasing)
+                    .putString("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
                     .putString("imported_node_edits", importedNodeEditsJson)
                     .apply()
                 val snapshot = JSONObject().apply {
@@ -1916,9 +2019,10 @@ private fun StudioScreen(modelUri: String?, rigPreviewUri: String?, onClearRigPr
                     put("model_uri",modelUri ?: ""); put("objects_json",saveSceneObjects(objects))
                     put("animation_json", saveAnimationKeyframes(animationFrames))
                     put("animation_easing", animationEasing)
+                    put("camera_animation_json", saveCameraKeyframes(cameraKeyframes))
                     put("imported_node_edits", importedNodeEditsJson)
                 }.toString()
-                onSaveProject(snapshot)
+                onSaveProject(projectId, projectName, snapshot)
                 projectSaved = true
             },
             modifier = Modifier.weight(1f).height(48.dp),

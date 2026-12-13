@@ -292,7 +292,7 @@ data class EditableMesh(val vertices: List<MeshPoint>, val faces: List<MeshPolyg
 }
 
 @Composable
-fun MeshWorkbenchScreen() {
+fun MeshWorkbenchScreen(onOpenInStudio: (ByteArray) -> Unit = {}) {
     var mesh by remember { mutableStateOf(EditableMesh.cube()) }
     var selectedFace by remember { mutableIntStateOf(1) }
     var distance by remember { mutableFloatStateOf(0.25f) }
@@ -549,8 +549,20 @@ fun MeshWorkbenchScreen() {
                         .onFailure { message = "GLB export failed: ${it.message ?: "invalid mesh"}" }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Export editable mesh as GLB for Studio") }
-            Text("Mesh Lab → GLB → Studio / Assets → Filament viewport. Polygon topology, vertex positions and generated normals are preserved in the exported GLB.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.secondary)
+            ) { Text("Export editable mesh as GLB") }
+            Button(
+                onClick = {
+                    runCatching { exportEditableMeshToGlb(mesh, "NOVA Mesh Lab") }
+                        .onSuccess { bytes ->
+                            runCatching { onOpenInStudio(bytes) }
+                                .onSuccess { message = "Mesh sent to Studio • imported into the active project." }
+                                .onFailure { message = "Send to Studio failed: ${it.message ?: "unknown error"}" }
+                        }
+                        .onFailure { message = "GLB export failed: ${it.message ?: "invalid mesh"}" }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Send edited mesh to Studio") }
+            Text("Send to Studio stores a validated GLB in the active project's private assets and opens it in the Filament viewport. OBJ and editable Mesh Lab project export remain available.", style=MaterialTheme.typography.bodySmall, color=MaterialTheme.colorScheme.secondary)
         } }
     }
 }

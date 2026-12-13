@@ -41,3 +41,7 @@ internal fun loadCameraKeyframes(raw: String?): List<NovaCameraKeyframe> = runCa
         }.distinctBy { it.frame }.sortedBy { it.frame }
     }
 }.getOrDefault(emptyList())
+
+/** Reads the camera animation payload stored inside a NOVA project snapshot. */
+internal fun cameraAnimationJsonFromProjectSnapshot(snapshot: JSONObject?): String =
+    snapshot?.optString("camera_animation_json", "[]")?.takeIf { it.isNotBlank() } ?: "[]"
