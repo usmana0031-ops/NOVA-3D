@@ -32,10 +32,12 @@ internal object ProjectBundle {
             snapshot.remove("model_asset")
             if (modelGlb != null) snapshot.put("model_asset", MODEL)
         }
+        val manifestBytes = portableManifest.toString().toByteArray(Charsets.UTF_8)
+        require(manifestBytes.size <= MAX_MANIFEST_BYTES) { "Project manifest exceeds the allowed size." }
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
             zip.putNextEntry(ZipEntry(MANIFEST))
-            zip.write(portableManifest.toString().toByteArray(Charsets.UTF_8))
+            zip.write(manifestBytes)
             zip.closeEntry()
             if (modelGlb != null) {
                 zip.putNextEntry(ZipEntry(MODEL))
