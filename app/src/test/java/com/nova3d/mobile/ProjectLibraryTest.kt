@@ -33,4 +33,19 @@ class ProjectLibraryTest {
         assertEquals(1, updated.count { it.id == "a" })
         assertEquals("New A", updated.first().name)
     }
+    @Test
+    fun scenePreferencesAreNamespacedByProjectId() {
+        assertEquals("nova3d_scene_alpha", projectScenePreferencesName("alpha"))
+        assertEquals("nova3d_scene_beta", projectScenePreferencesName("beta"))
+        assertEquals(
+            projectScenePreferencesName("alpha"),
+            projectScenePreferencesName("alpha")
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun scenePreferencesRejectBlankProjectId() {
+        projectScenePreferencesName(" ")
+    }
 }
+
