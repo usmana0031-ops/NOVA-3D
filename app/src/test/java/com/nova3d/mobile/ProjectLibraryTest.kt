@@ -1,0 +1,36 @@
+package com.nova3d.mobile
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ProjectLibraryTest {
+    @Test
+    fun autosaveUpdatesOnlyItsOriginatingProject() {
+        val first = NovaProject("a", "A", "{old-a}", 1L)
+        val second = NovaProject("b", "B", "{old-b}", 2L)
+
+        val updated = upsertProjectSnapshot(listOf(first, second), "a", "A", "{new-a}", 3L)
+
+        assertEquals(listOf(NovaProject("a", "A", "{new-a}", 3L), second), updated)
+    }
+
+    @Test
+    fun autosaveForMissingProjectAddsWithoutDroppingExistingProjects() {
+        val existing = NovaProject("a", "A", "{a}", 1L)
+
+        val updated = upsertProjectSnapshot(listOf(existing), "b", "B", "{b}", 2L)
+
+        assertEquals(listOf(existing, NovaProject("b", "B", "{b}", 2L)), updated)
+    }
+
+    @Test
+    fun autosaveDoesNotDuplicateProjectIds() {
+        val first = NovaProject("a", "Old A", "{old}", 1L)
+        val second = NovaProject("b", "B", "{b}", 2L)
+
+        val updated = upsertProjectSnapshot(listOf(first, second), "a", "New A", "{new}", 3L)
+
+        assertEquals(1, updated.count { it.id == "a" })
+        assertEquals("New A", updated.first().name)
+    }
+}
