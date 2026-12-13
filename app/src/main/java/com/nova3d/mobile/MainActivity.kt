@@ -694,7 +694,7 @@ private fun Nova3DApp() {
     }
     var importWarning by remember { mutableStateOf<String?>(null) }
     var projectIoMessage by remember { mutableStateOf<String?>(null) }
-    var pendingProjectExport by remember { mutableStateOf<String?>(null) }
+    var pendingProjectExport by remember { mutableStateOf<ByteArray?>(null) }
     var pendingObjExport by remember { mutableStateOf<String?>(null) }
     var pendingGlbExport by remember { mutableStateOf<ByteArray?>(null) }
     var directorPrompt by remember { mutableStateOf("") }
@@ -722,28 +722,35 @@ private fun Nova3DApp() {
         }
         pendingGlbExport = null
     }
-    val exportProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+    val exportProject = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
         if (uri != null) {
             val result = runCatching {
                 val output = context.contentResolver.openOutputStream(uri)
                     ?: error("Android could not open the selected destination.")
-                output.use { it.write((pendingProjectExport ?: error("No project data to export.")).toByteArray(Charsets.UTF_8)) }
+                output.use { it.write(pendingProjectExport ?: error("No project data to export.")) }
             }
-            projectIoMessage = if (result.isSuccess) "Project file exported successfully." else "Export failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
+            projectIoMessage = if (result.isSuccess) "Portable NOVA project exported with embedded model assets." else "Export failed: ${result.exceptionOrNull()?.message ?: "unknown error"}"
         }
         pendingProjectExport = null
     }
     val importProject = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri?.let { selectedUri ->
             val result = runCatching {
-                val raw = context.contentResolver.openInputStream(selectedUri)?.bufferedReader()?.use { it.readText() }
+                val bytes = context.contentResolver.openInputStream(selectedUri)?.use { it.readBytes() }
                     ?: error("Could not read the selected file.")
-                val document = JSONObject(raw)
+                val isZip = bytes.size >= 4 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+                val bundle = if (isZip) ProjectBundle.unpack(bytes) else null
+                val document = bundle?.manifest ?: JSONObject(bytes.toString(Charsets.UTF_8))
                 require(document.optString("format") == "nova3d") { "This is not a NOVA 3D project file." }
-                val snapshot = document.optJSONObject("snapshot")?.toString()
+                val snapshotObject = document.optJSONObject("snapshot")
                     ?: error("Project snapshot is missing.")
+                val projectId = java.util.UUID.randomUUID().toString()
+                bundle?.modelGlb?.let { modelBytes ->
+                    val restoredUri = ProjectAssetStorage.storeImportedGlbBytes(context, projectId, modelBytes)
+                    snapshotObject.put("model_uri", restoredUri.toString()).remove("model_asset")
+                }
                 val name = document.optString("project_name", "Imported Project").ifBlank { "Imported Project" }.take(48)
-                NovaProject(java.util.UUID.randomUUID().toString(), name, snapshot)
+                NovaProject(projectId, name, snapshotObject.toString())
             }
             result.onSuccess { project ->
                 persistProjects(projects + project)
@@ -845,16 +852,26 @@ private fun Nova3DApp() {
                                 persistProjects(projects.filterNot { it.id == activeProjectId } + NovaProject(activeProjectId, activeProjectName, snapshot))
                             },
                             onExportProject = { snapshot ->
-                                pendingProjectExport = JSONObject().apply {
+                                val manifest = JSONObject().apply {
                                     put("format", "nova3d")
-                                    put("version", 1)
+                                    put("version", 2)
                                     put("project_name", activeProjectName)
                                     put("exported_at", System.currentTimeMillis())
                                     put("snapshot", JSONObject(snapshot))
-                                }.toString(2)
-                                exportProject.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.nova3d.json")
+                                }
+                                val modelBytes = modelUri?.let { rawUri ->
+                                    runCatching {
+                                        context.contentResolver.openInputStream(Uri.parse(rawUri))?.use { it.readBytes() }
+                                    }.getOrNull()
+                                }
+                                runCatching { ProjectBundle.pack(manifest, modelBytes) }
+                                    .onSuccess { bytes ->
+                                        pendingProjectExport = bytes
+                                        exportProject.launch("${activeProjectName.replace(Regex("[^A-Za-z0-9_-]"), "_")}.nova3d")
+                                    }
+                                    .onFailure { projectIoMessage = "Project export failed: ${it.message ?: "unknown error"}" }
                             },
-                            onImportProject = { importProject.launch(arrayOf("application/json", "text/json")) },
+                            onImportProject = { importProject.launch(arrayOf("application/zip", "application/json", "text/json", "application/octet-stream")) },
                             sceneRequestId = directorRequestId,
                             scenePrompt = directorPrompt,
                             onSceneGenerated = { directorRequestId = 0; directorUseOnline = false },
