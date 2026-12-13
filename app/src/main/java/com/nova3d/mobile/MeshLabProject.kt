@@ -10,6 +10,9 @@ internal fun serializeEditableMeshProject(mesh: EditableMesh): String {
     require(mesh.vertices.size <= 1_000_000 && mesh.faces.size <= 1_000_000) {
         "Mesh project exceeds the one-million element safety limit."
     }
+    require(mesh.faces.all { it.vertices.size in 3..100_000 }) {
+        "Mesh project faces must contain between 3 and 100,000 corners."
+    }
     val root = JSONObject()
         .put("format", "nova-mesh-project")
         .put("version", 1)
@@ -41,7 +44,16 @@ internal fun parseEditableMeshProject(raw: String): EditableMesh {
     val faces = (0 until facesJson.length()).map { index ->
         val face = facesJson.optJSONArray(index) ?: error("Face ${index + 1} is malformed.")
         require(face.length() in 3..100_000) { "Face ${index + 1} has an invalid corner count." }
-        MeshPolygon((0 until face.length()).map { face.getInt(it) })
+        MeshPolygon((0 until face.length()).map { corner ->
+            val rawIndex = face.opt(corner)
+            require(rawIndex is Number) { "Face ${index + 1} contains a non-numeric vertex index." }
+            val numericIndex = rawIndex.toDouble()
+            require(numericIndex.isFinite() && numericIndex % 1.0 == 0.0 &&
+                numericIndex >= Int.MIN_VALUE.toDouble() && numericIndex <= Int.MAX_VALUE.toDouble()) {
+                "Face ${index + 1} contains a non-integer vertex index."
+            }
+            numericIndex.toInt()
+        })
     }
     val mesh = EditableMesh(vertices, faces)
     val errors = mesh.validate()
